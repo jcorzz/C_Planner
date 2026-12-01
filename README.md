@@ -33,14 +33,13 @@ A build portátil usa um perfil de dados separado em `%APPDATA%/C_Planner-Teste`
 
 Teste os critérios de aceite combinados e os fluxos diretamente relacionados à alteração. Se houver falha, ajuste o desenvolvimento, gere novamente a build portátil e repita a validação. Registre a aprovação antes de iniciar a publicação.
 
-O número da versão segue `a.b.c`: `a` para mudanças arquiteturais, `b` para novas funcionalidades e `c` para melhorias ou hotfixes. O comando padrão incrementa `c`; use estes comandos quando a entrega for uma nova funcionalidade ou mudança arquitetural:
+O número da versão segue `a.b.c`: `a` para mudanças arquiteturais, `b` para novas funcionalidades e `c` para melhorias ou hotfixes. Para publicar, após a aprovação do teste, determine o incremento adequado e atualize a versão sem empacotar localmente:
 
 ```powershell
-npm run package:win:minor
-npm run package:win:major
+node scripts/bump-version.cjs patch   # ou minor / major
 ```
 
-Cada comando atualiza a versão em `package.json` e `package-lock.json` antes de empacotar. Após a aprovação do teste, determine o incremento adequado, atualize `changelog.json` com a versão resultante e as alterações liberadas, e execute o comando de empacotamento correspondente. O instalador recebe essa versão no nome, por exemplo `release/C_Planner Setup 0.1.1.exe`; o executável unpacked fica em `release/win-unpacked/C_Planner.exe`.
+O comando atualiza `package.json` e `package-lock.json`. Em seguida, adicione ao início de `changelog.json` a entrada da nova versão com as alterações liberadas. Os comandos `npm run package:win*` apenas geram o instalador localmente em `release/` e não são usados para publicar.
 
 ## Atualização automática e GitHub Releases
 
@@ -48,7 +47,7 @@ O aplicativo instalado verifica atualizações do repositório público `jcorzz/
 
 Antes de instalar uma atualização, o aplicativo grava uma cópia JSON de todas as chaves do armazenamento local em `backups` dentro do perfil de dados do C_Planner. O perfil e o identificador do aplicativo permanecem estáveis entre versões; os backups não são removidos automaticamente.
 
-Após testar e aprovar uma versão, atualize `changelog.json`, incremente a versão com o comando apropriado e envie as alterações. Crie e envie uma tag que corresponda exatamente à versão em `package.json`, no formato `v<versão>` (por exemplo, `v1.0.0`). A GitHub Action em `.github/workflows/release.yml` gera o instalador Windows e publica no Release os arquivos necessários para o atualizador. A tag deve apontar para o commit que contém a versão correspondente.
+Para publicar uma versão aprovada: (1) atualize a versão e o `changelog.json` conforme descrito acima; (2) faça o commit na `main` e envie; (3) crie e envie a tag `v<versão>` apontando para esse commit, por exemplo `git tag v0.2.1` e `git push origin v0.2.1`. A tag deve corresponder exatamente à versão em `package.json`. A GitHub Action em `.github/workflows/release.yml` valida a tag, gera o instalador Windows e cria o Release com `C_Planner-Setup-<versão>.exe`, o `.blockmap` e o `latest.yml` usados pelo atualizador, com as notas tiradas do `changelog.json`. Confirme o commit antes de enviar a tag e acompanhe a execução em Actions.
 
 ## Changelog
 
