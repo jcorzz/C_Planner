@@ -22,6 +22,7 @@ let deliverables = loadJson(DELIVERABLES_KEY, []);
 let teams = loadJson(TEAMS_KEY, []);
 let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
+let currentView = "team";
 const visibleStatuses = new Set(statuses);
 let groupByMode = "none";
 let projectListFilter = "Ativo";
@@ -418,7 +419,7 @@ function filteredTasks() {
     if (person && !(task.people || []).includes(person)) return false;
     if (team === "internal" && task.executionType === "external") return false;
     if (team && team !== "internal" && !(task.teamIds || []).includes(team)) return false;
-  if (!visibleStatuses.has(task.status)) return false;
+    if (!visibleStatuses.has(task.status)) return false;
     if (until && task.end && task.end > until) return false;
     return true;
   }).sort((a, b) => (a.end || "9999").localeCompare(b.end || "9999"));
