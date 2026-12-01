@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Validate tag matches package version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "A tag $env:GITHUB_REF_NAME não corresponde à versão $version em package.json."
+          }
+
+      - run: npm ci
+
+      - name: Build installer
+        run: |
+          npm run build
+          npx electron-builder --win nsis --publish never
+
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Copy-Item "release/C_Planner Setup $version.exe" "release/C_Planner-Setup-$version.exe"
+          Copy-Item "release/C_Planner Setup $version.exe.blockmap" "release/C_Planner-Setup-$version.exe.blockmap"
+          $entry = (Get-Content changelog.json -Raw -Encoding UTF8 | ConvertFrom-Json) | Where-Object { $_.version -eq $version } | Select-Object -First 1
+          if ($entry) {
+            ($entry.changes | ForEach-Object { "- $_" }) -join "`n" | Set-Content release-notes.md -Encoding UTF8
+          } else {
+            "C_Planner $version" | Set-Content release-notes.md -Encoding UTF8
+          }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $files = @("release/C_Planner-Setup-$version.exe", "release/C_Planner-Setup-$version.exe.blockmap", "release/latest.yml")
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME @files --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME @files --title "C_Planner $version" --notes-file release-notes.md
+          }
