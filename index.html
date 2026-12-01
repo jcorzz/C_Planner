@@ -97,7 +97,7 @@
               <label class="filter-select"><span>Fase</span><select id="phase-filter" disabled><option value="">Todas as fases</option></select></label>
               <label class="filter-select"><span>Responsável</span><select id="person-filter"><option value="">Todos</option></select></label>
               <label class="filter-select"><span>Time</span><select id="team-filter"><option value="">Todos os times</option></select></label>
-              <label class="filter-select"><span>Status</span><select id="status-filter"><option value="">Todos</option><option>Não iniciada</option><option>Em andamento</option><option>Bloqueada</option><option>Concluída</option><option>Cancelada</option></select></label>
+              <div class="filter-select status-multi"><span>Status</span><details id="status-filter"><summary id="status-filter-label">Todos</summary><div class="status-multi-list" id="status-filter-list"></div></details></div>
               <label class="filter-select date-filter"><span>Até a data</span><input id="date-filter" type="date" /></label>
               <div class="active-projects-note"><span class="green-dot"></span> Projetos ativos</div>
             </div>
@@ -160,6 +160,7 @@
           <label class="form-field"><span>Esforço previsto (horas)</span><input id="task-effort" type="number" min="0" step="0.5" placeholder="Opcional" /></label>
           <label class="form-field"><span>Data real de conclusão</span><input id="task-actual-end" type="date" /></label>
           <label class="form-field span-two"><span>Descrição / notas</span><textarea id="task-description" rows="3" placeholder="Contexto importante para a atividade"></textarea></label>
+          <div class="form-field span-two checklist-field"><span>Checklist</span><div class="checklist-add"><input id="checklist-new-text" maxlength="120" placeholder="Novo item do checklist" aria-label="Novo item do checklist" /><span class="date-chip" id="checklist-new-date-chip"><button class="icon-button date-button" type="button" id="checklist-new-date-button" title="Definir data combinada (opcional)" aria-label="Definir data combinada"><span class="date-button-icon">&#128197;</span><span class="date-button-label"></span></button><input id="checklist-new-due" type="date" tabindex="-1" aria-hidden="true" /></span><button class="button button-secondary action-button" type="button" id="checklist-add">＋ Adicionar</button></div><ul class="checklist-list" id="checklist-list"></ul></div>
         </div>
         <div class="dialog-actions"><button class="button button-secondary" type="button" id="cancel-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar atividade</button></div>
       </form>
@@ -187,12 +188,11 @@
           <ol class="project-phase-list" id="project-phases-list"></ol>
         </div>
         <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-deliverables" aria-labelledby="project-tab-deliverables">
-          <div class="project-planning-heading deliverables-heading"><div><strong>Entregáveis do projeto</strong><small>Associe cada entregável a uma fase ou mantenha-o no Backlog.</small></div></div>
-            <div class="phase-add-row deliverable-add-row"><input id="new-project-deliverable" maxlength="100" placeholder="Nome do entregável" aria-label="Nome do entregável" /><select id="new-project-deliverable-phase" data-deliverable-phase aria-label="Fase do entregável"></select><button class="button button-secondary action-button" type="button" id="add-project-deliverable">＋ Adicionar entregável</button></div>
-            <div class="deliverable-editor-scroll"><table class="deliverable-editor-table"><thead><tr><th>ENTREGÁVEL</th><th>FASE</th><th></th></tr></thead><tbody id="project-deliverable-rows"></tbody></table><p class="deliverable-editor-empty hidden" id="deliverable-editor-empty">Nenhum entregável cadastrado.</p></div>
+          <div class="phase-add-row deliverable-add-row"><input id="new-project-deliverable" maxlength="100" placeholder="Novo entregável" aria-label="Nome do entregável" /><select id="new-project-deliverable-phase" data-deliverable-phase aria-label="Fase do entregável"></select><button class="button button-secondary action-button" type="button" id="add-project-deliverable">＋ Adicionar</button></div>
+          <div class="deliverable-editor-scroll"><table class="deliverable-editor-table"><tbody id="project-deliverable-rows"></tbody></table><p class="deliverable-editor-empty hidden" id="deliverable-editor-empty">Nenhum entregável cadastrado. Adicione o primeiro acima.</p></div>
         </div>
         <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-history" aria-labelledby="project-tab-history">
-          <div class="project-planning-heading"><div><strong>Histórico do projeto</strong><small>Conclusões e reaberturas de fases e entregáveis, da mais recente para a mais antiga.</small></div></div>
+          <div class="project-planning-heading"><div><strong>Histórico do projeto</strong><small>Conclusões, reaberturas e alterações de fases e entregáveis, da mais recente para a mais antiga.</small></div></div>
           <ul class="history-list" id="project-history-list"></ul>
           <p class="deliverable-editor-empty hidden" id="project-history-empty">Nenhum registro ainda.</p>
         </div>

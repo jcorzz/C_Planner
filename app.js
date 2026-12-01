@@ -22,7 +22,7 @@ let deliverables = loadJson(DELIVERABLES_KEY, []);
 let teams = loadJson(TEAMS_KEY, []);
 let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
-let currentView = "team";
+const visibleStatuses = new Set(statuses);
 let groupByMode = "none";
 let projectListFilter = "Ativo";
 let flowchart;
@@ -402,7 +402,6 @@ function filteredTasks() {
   const phase = document.querySelector("#phase-filter").value;
   const person = document.querySelector("#person-filter").value;
   const team = document.querySelector("#team-filter").value;
-  const status = document.querySelector("#status-filter").value;
   const until = document.querySelector("#date-filter").value;
   const activeProjectIds = new Set(projects.filter((item) => item.status !== "Encerrado").map((item) => item.id));
   const selectedProject = projects.find((item) => item.name === project);
@@ -419,7 +418,7 @@ function filteredTasks() {
     if (person && !(task.people || []).includes(person)) return false;
     if (team === "internal" && task.executionType === "external") return false;
     if (team && team !== "internal" && !(task.teamIds || []).includes(team)) return false;
-    if (status && task.status !== status) return false;
+  if (!visibleStatuses.has(task.status)) return false;
     if (until && task.end && task.end > until) return false;
     return true;
   }).sort((a, b) => (a.end || "9999").localeCompare(b.end || "9999"));
@@ -431,6 +430,18 @@ function riskFor(task) {
   if (distance !== null && distance < 0) return "late";
   if (distance !== null && distance <= 1) return "soon";
   return "ok";
+}
+
+function getNotifications() {
+  const open = tasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
+  const items = [];
+  for (const task of open) {
+    if (task.end && dateDistance(task.end) >= 0 && dateDistance(task.end) <= 1) items.push({ task, date: task.end, title: task.name, kind: "Atividade" });
+    for (const item of task.checklist || []) {
+      if (item.due && !item.done && dateDistance(item.due) >= 0 && dateDistance(item.due) <= 1) items.push({ task, date: item.due, title: item.text, kind: "Checklist" });
+    }
+  }
+  return items.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function renderMetrics() {
@@ -446,8 +457,7 @@ function renderMetrics() {
     ["✓", completed, "Atividades concluídas", ""],
   ];
   elements.metrics.innerHTML = items.map(([icon, value, label, tone]) => `<div class="metric"><div class="metric-mark ${tone}">${icon}</div><div><div class="metric-value">${value}</div><div class="metric-label">${label}</div></div></div>`).join("");
-  const dueSoon = active.filter((task) => task.end && dateDistance(task.end) >= 0 && dateDistance(task.end) <= 1).length;
-  document.querySelector("#notification-count").textContent = String(dueSoon);
+  document.querySelector("#notification-count").textContent = String(getNotifications().length);
 }
 
 function updateFilterOptions() {
@@ -531,7 +541,7 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? "Vence amanhã" : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span></td>
+      <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
       <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${taskTeams.map((name) => `<span class="team-chip" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`).join("") || "—"}</div></td>
@@ -540,10 +550,16 @@ function renderTable() {
       <td><span class="status-pill ${statusClass(task.status)}">${escapeHtml(task.status)}</span></td>
       <td><span class="priority-pill ${priorityClass(task.priority)}">${escapeHtml(task.priority)}</span></td>
       <td><span class="effort-value">${task.effort ? escapeHtml(task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
-      <td><div class="row-action-group"><button class="row-actions" data-edit="${escapeHtml(task.id)}" title="Editar atividade" aria-label="Editar atividade">···</button><button class="row-actions delete-action" data-delete="${escapeHtml(task.id)}" title="Excluir atividade" aria-label="Excluir atividade">×</button></div></td>`;
+      <td>      <div class="row-action-group"><button class="row-actions delete-action" data-delete="${escapeHtml(task.id)}" title="Excluir atividade" aria-label="Excluir atividade">×</button></div></td>`;
+          row.className = "task-row-clickable";
+          row.tabIndex = 0;
+          row.dataset.edit = task.id;
     elements.rows.append(row);
   }
-  elements.rows.querySelectorAll("[data-edit]").forEach((button) => button.addEventListener("click", () => openTaskDialog(button.dataset.edit)));
+        elements.rows.querySelectorAll("tr[data-edit]").forEach((row) => {
+          row.addEventListener("click", (event) => { if (!event.target.closest("[data-delete]")) openTaskDialog(row.dataset.edit); });
+          row.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === row) openTaskDialog(row.dataset.edit); });
+        });
   elements.rows.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteTask(button.dataset.delete)));
 }
 
@@ -673,8 +689,8 @@ function renderSecondary(view) {
     target.querySelector("#new-person-button").addEventListener("click", () => openPersonDialog());
     target.querySelectorAll("[data-edit-person]").forEach((button) => button.addEventListener("click", () => openPersonDialog(button.dataset.editPerson)));
   } else if (view === "notifications") {
-    const upcoming = tasks.filter((task) => task.end && !["Concluída", "Cancelada"].includes(task.status) && dateDistance(task.end) <= 1 && dateDistance(task.end) >= 0).sort((a, b) => a.end.localeCompare(b.end));
-    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map((task) => `<div class="secondary-row"><div><strong>${escapeHtml(task.name)}</strong><small>${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill status-blocked">${dateDistance(task.end) === 0 ? "Vence hoje" : "Vence amanhã"}</span></div>`).join("") : '<div class="secondary-empty">Nenhum lembrete próximo no momento.</div>'}</div>`;
+    const upcoming = getNotifications();
+    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map(({ task, date, title, kind }) => `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${kind === "Checklist" ? `Checklist da atividade “${escapeHtml(task.name)}” · ` : ""}${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill status-blocked">${dateDistance(date) === 0 ? "Vence hoje" : "Vence amanhã"}</span></div>`).join("") : '<div class="secondary-empty">Nenhum lembrete próximo no momento.</div>'}</div>`;
   } else if (view === "settings") {
     target.innerHTML = `<div class="secondary-list"><div class="secondary-row"><div><strong>Backup dos dados</strong><small>Atividades, times e feriados cadastrados neste navegador.</small></div><span>${tasks.length} atividades</span></div><div class="secondary-row"><div><strong>Feriados importados</strong><small>Datas carregadas de arquivos de calendário .ics.</small></div><span>${holidays.length} datas</span></div></div><div class="settings-actions"><button class="button button-primary" id="settings-export">⇧ Exportar backup</button><button class="button button-secondary" id="settings-import">⇩ Importar backup</button><button class="button button-secondary" id="settings-ics">＋ Importar calendário .ics</button><button class="button button-secondary" id="settings-update">⟳ Buscar atualizações</button></div>`;
     renderTeamSettings(target);
@@ -992,11 +1008,70 @@ function setView(view) {
   else if (view !== "team") renderSecondary(view);
 }
 
+function bindDateChip(chip) {
+  const input = chip.querySelector("input[type=date]");
+  const button = chip.querySelector(".date-button");
+  const label = chip.querySelector(".date-button-label");
+  const refresh = () => {
+    label.textContent = input.value ? dateLabel(input.value) : "";
+    button.classList.toggle("has-date", Boolean(input.value));
+  };
+  button.addEventListener("click", () => { if (input.showPicker) input.showPicker(); else input.focus(); });
+  input.addEventListener("change", refresh);
+  chip.refreshDateChip = refresh;
+  refresh();
+}
+
+function appendChecklistItem(item = {}) {
+  const li = document.createElement("li");
+  li.className = "checklist-item";
+  li.dataset.id = item.id || crypto.randomUUID();
+  li.innerHTML = `<input type="checkbox" data-check-done aria-label="Concluir item" ${item.done ? "checked" : ""} /><input class="checklist-text" data-check-text maxlength="120" aria-label="Item do checklist" value="${escapeHtml(item.text || "")}" /><span class="date-chip"><button class="icon-button date-button" type="button" title="Data combinada (opcional)" aria-label="Data combinada"><span class="date-button-icon">&#128197;</span><span class="date-button-label"></span></button><input type="date" data-check-due tabindex="-1" aria-hidden="true" value="${escapeHtml(item.due || "")}" /></span><button class="icon-button checklist-remove" type="button" aria-label="Remover item">×</button>`;
+  const sync = () => li.classList.toggle("is-done", li.querySelector("[data-check-done]").checked);
+  li.querySelector("[data-check-done]").addEventListener("change", sync);
+  li.querySelector(".checklist-remove").addEventListener("click", () => li.remove());
+  li.querySelector(".checklist-text").addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  bindDateChip(li.querySelector(".date-chip"));
+  sync();
+  document.querySelector("#checklist-list").append(li);
+}
+
+function readChecklist() {
+  return [...document.querySelectorAll("#checklist-list .checklist-item")].map((li) => ({
+    id: li.dataset.id,
+    text: li.querySelector("[data-check-text]").value.trim(),
+    due: li.querySelector("[data-check-due]").value,
+    done: li.querySelector("[data-check-done]").checked,
+  })).filter((item) => item.text);
+}
+
+document.querySelector("#checklist-add").addEventListener("click", () => {
+  const text = document.querySelector("#checklist-new-text");
+  const due = document.querySelector("#checklist-new-due");
+  if (!text.value.trim()) return text.focus();
+  appendChecklistItem({ text: text.value.trim(), due: due.value });
+  text.value = "";
+  due.value = "";
+  document.querySelector("#checklist-new-date-chip").refreshDateChip();
+  text.focus();
+});
+
+bindDateChip(document.querySelector("#checklist-new-date-chip"));
+
+document.querySelector("#checklist-new-text").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  document.querySelector("#checklist-add").click();
+});
+
 function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "") {
   const task = tasks.find((item) => item.id === id);
   const taskProjectName = task?.project || defaultProject;
   const initialDeliverableId = task?.deliverableId || defaultDeliverableId;
   elements.form.reset();
+  document.querySelector("#checklist-list").replaceChildren();
+  document.querySelector("#checklist-new-date-chip").refreshDateChip?.();
+  (task?.checklist || []).forEach(appendChecklistItem);
   refreshTaskOptions(taskProjectName, initialDeliverableId);
   document.querySelector("#task-id").value = task?.id || "";
   document.querySelector("#dialog-title").textContent = task ? "Editar atividade" : "Nova atividade";
@@ -1158,6 +1233,7 @@ function handleTaskSave(event) {
     actualEnd: document.querySelector("#task-actual-end").value || (status === "Concluída" ? new Date().toISOString().slice(0, 10) : ""),
     description: document.querySelector("#task-description").value.trim(),
     replans: oldTask?.replans || [],
+    checklist: readChecklist(),
   };
   if (task.start && task.end && task.end < task.start) {
     showToast("A data de término precisa ser igual ou posterior à data de início.");
@@ -1287,6 +1363,35 @@ function updateProjectCompletionUi() {
   });
 }
 
+let pendingPhaseAudit = [];
+const pendingDeliverableAudit = new Map();
+
+function isSavedPhase(phase) {
+  return Boolean(currentDialogProject()?.phases?.includes(phase));
+}
+
+function askText(title, label, initial = "", { required = false } = {}) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "task-dialog entity-dialog add-type-dialog";
+    dialog.innerHTML = `<form method="dialog"><div class="dialog-header"><div><h2>${escapeHtml(title)}</h2></div></div><label class="form-field"><span>${escapeHtml(label)}${required ? " <b>*</b>" : ""}</span><input maxlength="200" ${required ? "required" : ""} /></label><div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel>Cancelar</button><button class="button button-primary" type="submit">Confirmar</button></div></form>`;
+    const input = dialog.querySelector("input");
+    input.value = initial;
+    let result = null;
+    dialog.querySelector("form").addEventListener("submit", () => { result = input.value; });
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+    document.body.append(dialog);
+    dialog.showModal();
+    input.select();
+  });
+}
+
+async function askPhaseReason(action) {
+  const reason = (await askText("Justificativa obrigatória", `${action}: informe o motivo da alteração`, "", { required: true }))?.trim();
+  return reason || "";
+}
+
 function renderProjectPhaseList(phases) {
   const phaseList = document.querySelector("#project-phases-list");
   const orderedPhases = [...phases.filter((phase) => phase !== BACKLOG_PHASE), BACKLOG_PHASE];
@@ -1359,15 +1464,22 @@ function renderProjectPhaseList(phases) {
     }
     updateProjectCompletionUi();
   }));
-  phaseList.querySelectorAll("[data-phase-rename]").forEach((button) => button.addEventListener("click", () => {
+  phaseList.querySelectorAll("[data-phase-rename]").forEach((button) => button.addEventListener("click", async () => {
     const oldName = button.dataset.phaseRename;
     if (currentDialogProject()?.completedPhases?.[oldName]) return showToast("Reabra a fase antes de renomeá-la.");
-    const name = window.prompt("Novo nome da fase", oldName)?.trim();
+    const name = (await askText("Renomear fase", "Novo nome da fase", oldName))?.trim();
     if (!name || name === oldName) return;
     const current = [...phaseList.querySelectorAll(".project-phase-row")].map((row) => row.dataset.phase);
     if (name.toLocaleLowerCase("pt-BR") === BACKLOG_PHASE.toLocaleLowerCase("pt-BR") || current.some((phase) => phase.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
       showToast("O nome precisa ser único e diferente de Backlog.");
       return;
+    }
+    const pendingRename = pendingPhaseAudit.find((entry) => entry.action === "Renomeada" && entry.to === oldName);
+    if (pendingRename) pendingRename.to = name;
+    else if (isSavedPhase(oldName)) {
+      const reason = await askPhaseReason(`Renomear a fase “${oldName}”`);
+      if (!reason) return;
+      pendingPhaseAudit.push({ action: "Renomeada", from: oldName, to: name, reason });
     }
     const previousStatus = phaseList.querySelector(`[data-phase-status="${CSS.escape(oldName)}"]`)?.value;
     renderProjectPhaseList(current.map((phase) => phase === oldName ? name : phase));
@@ -1379,9 +1491,17 @@ function renderProjectPhaseList(phases) {
     refreshDeliverablePhaseOptions();
     updateProjectCompletionUi();
   }));
-  phaseList.querySelectorAll("[data-phase-remove]").forEach((button) => button.addEventListener("click", () => {
+  phaseList.querySelectorAll("[data-phase-remove]").forEach((button) => button.addEventListener("click", async () => {
     const removed = button.dataset.phaseRemove;
     if (currentDialogProject()?.completedPhases?.[removed]) return showToast("Reabra a fase antes de removê-la.");
+    const pendingRename = pendingPhaseAudit.find((entry) => entry.action === "Renomeada" && entry.to === removed);
+    if (pendingRename) {
+      pendingPhaseAudit.splice(pendingPhaseAudit.indexOf(pendingRename), 1, { action: "Removida", name: pendingRename.from, reason: pendingRename.reason });
+    } else if (isSavedPhase(removed)) {
+      const reason = await askPhaseReason(`Remover a fase “${removed}”`);
+      if (!reason) return;
+      pendingPhaseAudit.push({ action: "Removida", name: removed, reason });
+    }
     const current = [...phaseList.querySelectorAll(".project-phase-row")].map((row) => row.dataset.phase).filter((phase) => phase !== removed);
     document.querySelectorAll("[data-deliverable-phase]").forEach((select) => {
       if (select.value === removed) select.value = BACKLOG_PHASE;
@@ -1401,10 +1521,42 @@ function refreshDeliverablePhaseOptions(phases = [...document.querySelectorAll("
   });
 }
 
+function wirePhaseMenu(menu) {
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    const rect = menu.querySelector("summary").getBoundingClientRect();
+    const list = menu.querySelector(".phase-menu-list");
+    list.style.top = `${rect.bottom + 2}px`;
+    list.style.left = `${Math.max(8, rect.right - list.offsetWidth)}px`;
+  });
+  menu.addEventListener("click", (event) => { if (event.target.closest(".phase-menu-list")) setTimeout(() => menu.removeAttribute("open"), 0); });
+}
+
 function appendProjectDeliverableRow(deliverable = {}, phases = [...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase)) {
   const row = document.createElement("tr");
   row.dataset.deliverableId = deliverable.id || "";
-  row.innerHTML = `<td><input class="deliverable-name-input" data-deliverable-name maxlength="100" aria-label="Nome do entregável" value="${escapeHtml(deliverable.name || "")}" placeholder="Nome do entregável" /><span class="completion-badge hidden"></span></td><td><select data-deliverable-phase aria-label="Fase do entregável">${phases.map((phase) => `<option value="${escapeHtml(phase)}" ${phase === (deliverable.phase || BACKLOG_PHASE) ? "selected" : ""}>${escapeHtml(phase)}</option>`).join("")}</select></td><td class="deliverable-row-actions"><button class="button button-secondary completion-toggle hidden" type="button">Concluir</button><button class="icon-button deliverable-remove" type="button" aria-label="Remover entregável">×</button></td>`;
+  row.innerHTML = `<td class="deliverable-name-cell"><input class="deliverable-name-input" data-deliverable-name maxlength="100" aria-label="Nome do entregável" value="${escapeHtml(deliverable.name || "")}" placeholder="Nome do entregável" /><span class="completion-badge hidden"></span></td><td class="deliverable-phase-cell"><select data-deliverable-phase aria-label="Fase do entregável">${phases.map((phase) => `<option value="${escapeHtml(phase)}" ${phase === (deliverable.phase || BACKLOG_PHASE) ? "selected" : ""}>${escapeHtml(phase)}</option>`).join("")}</select></td><td class="deliverable-row-actions"><details class="phase-menu"><summary aria-label="Mais ações do entregável" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" class="completion-toggle hidden">Concluir</button><button type="button" class="danger deliverable-remove">Remover</button></div></details></td>`;
+  wirePhaseMenu(row.querySelector(".phase-menu"));
+  const phaseSelect = row.querySelector("[data-deliverable-phase]");
+  const savedDeliverable = deliverables.find((item) => item.id === deliverable.id);
+  if (savedDeliverable) {
+    let previousPhase = phaseSelect.value;
+    phaseSelect.addEventListener("focus", () => { previousPhase = phaseSelect.value; });
+    phaseSelect.addEventListener("change", async () => {
+      const target = phaseSelect.value;
+      if (target === previousPhase) return;
+      if (target === savedDeliverable.phase) {
+        pendingDeliverableAudit.delete(savedDeliverable.id);
+        previousPhase = target;
+        return;
+      }
+      const name = row.querySelector("[data-deliverable-name]").value.trim() || savedDeliverable.name;
+      const reason = await askPhaseReason(`Mover o entregável “${name}” de “${savedDeliverable.phase}” para “${target}”`);
+      if (!reason) { phaseSelect.value = previousPhase; return; }
+      pendingDeliverableAudit.set(savedDeliverable.id, { from: savedDeliverable.phase, to: target, reason });
+      previousPhase = target;
+    });
+  }
   row.querySelector(".completion-toggle").addEventListener("click", () => {
     toggleDeliverableCompletion(row.dataset.deliverableId);
     updateProjectCompletionUi();
@@ -1438,6 +1590,8 @@ function openProjectDialog(id = "") {
   const form = document.querySelector("#project-form");
   form.reset();
   setProjectTab("info");
+  pendingPhaseAudit = [];
+  pendingDeliverableAudit.clear();
   document.querySelector("#project-id").value = project?.id || "";
   document.querySelector("#project-dialog-title").textContent = project ? "Editar projeto" : "Novo projeto";
   document.querySelector("#project-name").value = project?.name || "";
@@ -1500,6 +1654,27 @@ function handleProjectSave(event) {
     tasks = tasks.map((task) => task.project === oldProject.name ? { ...task, project: name } : task);
   }
   projects = oldProject ? projects.map((item) => item.id === id ? project : item) : [...projects, project];
+  if (oldProject) {
+    const renameTargets = new Set(pendingPhaseAudit.filter((entry) => entry.action === "Renomeada").map((entry) => entry.to));
+    const renamedFrom = new Map(pendingPhaseAudit.filter((entry) => entry.action === "Renomeada").map((entry) => [entry.to, entry.from]));
+    const auditEntries = pendingPhaseAudit
+      .filter((entry) => entry.action === "Removida" || renameTargets.has(entry.to))
+      .map((entry) => ({ kind: "Fase", name: entry.action === "Renomeada" ? `${entry.from} → ${entry.to}` : entry.name, action: entry.action, note: `Motivo: ${entry.reason}` }));
+    const oldPhases = oldProject.phases || [BACKLOG_PHASE];
+    phases.filter((phase) => !oldPhases.includes(phase) && !renameTargets.has(phase)).forEach((phase) => auditEntries.push({ kind: "Fase", name: phase, action: "Adicionada", note: "" }));
+    const survivors = phases.filter((phase) => phase !== BACKLOG_PHASE && oldPhases.includes(phase));
+    const oldSurvivors = oldPhases.filter((phase) => survivors.includes(phase));
+    if (survivors.join("\u0000") !== oldSurvivors.join("\u0000")) auditEntries.push({ kind: "Fase", name: "Ordem das fases", action: "Reordenada", note: `${oldSurvivors.join(" › ")} → ${survivors.join(" › ")}` });
+    phases.filter((phase) => phase !== BACKLOG_PHASE).forEach((phase) => {
+      const source = renamedFrom.get(phase) || phase;
+      if (!oldPhases.includes(source)) return;
+      const before = getPhaseStatus(oldProject, source);
+      const after = project.phaseStatus[phase] || "Não iniciada";
+      if (before !== after && before !== "Concluída" && after !== "Concluída") auditEntries.push({ kind: "Fase", name: phase, action: "Status alterado", note: `${before} → ${after}` });
+    });
+    if (auditEntries.length) logProjectHistory(id, auditEntries);
+  }
+  pendingPhaseAudit = [];
   if (!oldProject && currentView === "flowchart" && !selectedFlowProjectId) selectedFlowProjectId = id;
   const oldDeliverables = deliverables.filter((item) => item.projectId === id);
   const nextDeliverables = deliverableRows.map((row) => {
@@ -1524,6 +1699,12 @@ function handleProjectSave(event) {
     graphEdges = graphEdges.filter((edge) => ![...removedDeliverableIds].some((deliverableId) => edge.source === `deliverable:${deliverableId}` || edge.target === `deliverable:${deliverableId}`));
     for (const deliverableId of removedDeliverableIds) delete graphPositions[`deliverable:${deliverableId}`];
   }
+  const movedEntries = nextDeliverables.flatMap((item) => {
+    const entry = pendingDeliverableAudit.get(item.id);
+    return entry && entry.to === item.phase ? [{ kind: "Entregável", name: item.name, action: "Fase alterada", note: `${entry.from} → ${entry.to} · Motivo: ${entry.reason}` }] : [];
+  });
+  if (movedEntries.length) logProjectHistory(id, movedEntries);
+  pendingDeliverableAudit.clear();
   deliverables = [...deliverables.filter((item) => item.projectId !== id), ...nextDeliverables];
   if (pendingFlowCreation?.sourceId && currentView === "flowchart") {
     for (const deliverable of newDeliverables) {
@@ -1792,14 +1973,50 @@ document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((
     document.querySelector(`#${dialogId}`).close();
   });
 });
-document.querySelectorAll("#search-input, #project-filter, #phase-filter, #person-filter, #team-filter, #status-filter, #date-filter").forEach((control) => control.addEventListener("input", renderTable));
+function renderStatusFilter() {
+  const list = document.querySelector("#status-filter-list");
+  const allVisible = visibleStatuses.size === statuses.length;
+  list.innerHTML = `<label class="status-multi-option status-multi-all"><input type="checkbox" data-status-all ${allVisible ? "checked" : ""} /><span>Todos</span></label>${statuses.map((status) => `<label class="status-multi-option"><input type="checkbox" value="${escapeHtml(status)}" ${visibleStatuses.has(status) ? "checked" : ""} /><span class="status-pill ${statusClass(status)}">${escapeHtml(status)}</span></label>`).join("")}<button type="button" class="status-multi-open" data-status-open>Ocultar concluídas e canceladas</button>`;
+  const label = document.querySelector("#status-filter-label");
+  label.textContent = allVisible ? "Todos" : visibleStatuses.size === 0 ? "Nenhum" : visibleStatuses.size <= 2 ? [...statuses].filter((status) => visibleStatuses.has(status)).join(", ") : `${visibleStatuses.size} de ${statuses.length}`;
+  label.title = label.textContent;
+}
+
+document.querySelector("#status-filter-list").addEventListener("change", (event) => {
+  const input = event.target;
+  if (input.matches("[data-status-all]")) {
+    visibleStatuses.clear();
+    if (input.checked) statuses.forEach((status) => visibleStatuses.add(status));
+  } else if (input.checked) visibleStatuses.add(input.value);
+  else visibleStatuses.delete(input.value);
+  renderStatusFilter();
+  renderTable();
+});
+
+document.querySelector("#status-filter-list").addEventListener("click", (event) => {
+  if (!event.target.matches("[data-status-open]")) return;
+  visibleStatuses.clear();
+  statuses.filter((status) => !CLOSED_TASK_STATUSES.includes(status)).forEach((status) => visibleStatuses.add(status));
+  renderStatusFilter();
+  renderTable();
+});
+
+document.addEventListener("click", (event) => {
+  const details = document.querySelector("#status-filter");
+  if (details.open && !details.contains(event.target)) details.open = false;
+});
+
+renderStatusFilter();
+
+document.querySelectorAll("#search-input, #project-filter, #phase-filter, #person-filter, #team-filter, #date-filter").forEach((control) => control.addEventListener("input", renderTable));
 document.querySelector("#clear-filters").addEventListener("click", () => {
   document.querySelector("#search-input").value = "";
   document.querySelector("#project-filter").value = "";
   document.querySelector("#phase-filter").value = "";
   document.querySelector("#person-filter").value = "";
   document.querySelector("#team-filter").value = "";
-  document.querySelector("#status-filter").value = "";
+  statuses.forEach((status) => visibleStatuses.add(status));
+  renderStatusFilter();
   document.querySelector("#date-filter").value = "";
   renderTable();
 });

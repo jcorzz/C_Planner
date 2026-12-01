@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.2.0",
+		"date": "2026-12-01",
+		"changes": [
+			"Atividades agora têm checklist: cadastre itens com data combinada opcional (botão de calendário ao lado do texto) e conclua-os. Datas do checklist para hoje ou amanhã aparecem nas notificações.",
+			"Tabela do time: filtro de status com seleção múltipla (mostrar ou ocultar status, com atalho para ocultar concluídas e canceladas).",
+			"Tabela do time: clicar em uma atividade abre a edição; o botão ⋯ foi removido.",
+			"Fases: renomear ou remover uma fase exige motivo e é registrado no histórico do projeto. Trocar a fase de um entregável já salvo também exige motivo e é registrado.",
+			"A aba de entregáveis do projeto ficou mais limpa, com menu ⋯ por linha."
+		]
+	},	{
 		"version": "0.1.8",
 		"date": "2026-11-30",
 		"changes": [
