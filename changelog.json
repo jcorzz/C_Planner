@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.1.8",
+		"date": "2026-11-30",
+		"changes": [
+			"O histórico do projeto agora registra a conclusão e a reabertura de atividades.",
+			"A descrição da atividade não aparece mais na Tabela do time."
+		]
+	},
+	{
 		"version": "0.1.7",
 		"date": "2026-11-27",
 		"changes": [

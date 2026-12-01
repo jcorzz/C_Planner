@@ -195,6 +195,16 @@ function logProjectHistory(projectId, entries) {
   projects = projects.map((item) => item.id === projectId ? { ...item, history: [...(item.history || []), ...entries.map((entry) => ({ at, ...entry }))] } : item);
 }
 
+function logTaskStatusHistory(task, previousStatus) {
+  if (!task || previousStatus === task.status) return;
+  let action = "";
+  if (task.status === "Concluída") action = "Concluída";
+  else if (previousStatus === "Concluída") action = "Reaberta";
+  if (!action) return;
+  const linkedIds = new Set([...(task.projectLinks || []), ...projects.filter((project) => project.name === task.project).map((project) => project.id)]);
+  linkedIds.forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, action, note: action === "Reaberta" ? `Status: ${task.status}` : "" }]));
+}
+
 function renderProjectHistory() {
   const list = document.querySelector("#project-history-list");
   const history = [...(currentDialogProject()?.history || [])].reverse();
@@ -521,7 +531,7 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? "Vence amanhã" : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span><span class="task-description">${escapeHtml(task.description || "Sem descrição")}</span></td>
+      <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span></td>
       <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${taskTeams.map((name) => `<span class="team-chip" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`).join("") || "—"}</div></td>
@@ -1179,6 +1189,7 @@ function handleTaskSave(event) {
     return;
   }
   tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
+  logTaskStatusHistory(task, oldTask ? oldTask.status : "");
   graphEdges = nextEdges;
   if (!oldTask) {
     if (!before && sourceId.startsWith("task:") && deliverableNodeId) {
@@ -1229,12 +1240,14 @@ function handleTaskSave(event) {
 function handleQuickTaskStatusChange(id, status) {
   const task = tasks.find((item) => item.id === id);
   if (!task || !statuses.includes(status)) return;
+  const previousStatus = task.status;
   tasks = tasks.map((item) => item.id === id ? {
     ...item,
     status,
     actualStart: status === "Em andamento" && item.status !== "Em andamento" ? (item.actualStart || localDateValue()) : (item.actualStart || ""),
     actualEnd: status === "Concluída" ? (item.actualEnd || new Date().toISOString().slice(0, 10)) : "",
   } : item);
+  logTaskStatusHistory(tasks.find((item) => item.id === id), previousStatus);
   saveAll();
   renderMetrics();
   renderTable();
