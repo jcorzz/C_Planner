@@ -1305,10 +1305,7 @@ function handleTaskSave(event) {
   renderTable();
   if (currentView === "flowchart") {
     renderFlowchart();
-    if (!oldTask) {
-      if (task.deliverableId) flowchart?.autoLayout([task.deliverableId], false);
-      else flowchart?.autoLayout(null, false);
-    }
+    if (!oldTask) flowchart?.autoLayout(null, false);
   }
   else if (currentView !== "team") renderSecondary(currentView);
   showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada à tabela do time.");
@@ -1897,9 +1894,15 @@ function unescapeIcs(value) {
 
 function showToast(message) {
   elements.toast.textContent = message;
+  // Reabre o popover para ficar acima de <dialog> modais (top layer)
+  if (elements.toast.matches(":popover-open")) elements.toast.hidePopover();
+  elements.toast.showPopover();
   elements.toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => elements.toast.classList.remove("show"), 2800);
+  toastTimer = setTimeout(() => {
+    elements.toast.classList.remove("show");
+    setTimeout(() => { if (!elements.toast.classList.contains("show") && elements.toast.matches(":popover-open")) elements.toast.hidePopover(); }, 250);
+  }, 2800);
 }
 
 document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));

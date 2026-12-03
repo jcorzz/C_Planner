@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.2.2",
+		"date": "2026-12-03",
+		"changes": [
+			"Mensagens de erro ao salvar um cadastro agora aparecem acima das janelas, sem ficar desfocadas.",
+			"Fluxograma: ao salvar uma nova atividade, os cards são organizados automaticamente sem alterar o zoom; atividades em paralelo ficam em linhas separadas, na ordem de cadastro.",
+			"Fluxograma: é possível mover a folha sem mover os cards; para mover um card use a alça ⠿ no canto superior direito.",
+			"Fluxograma: clique na linha bloqueia/desbloqueia (após 0,2 s) e duplo clique cria um ponto de dobra que pode ser arrastado. As linhas até o projeto ficam retas.",
+			"Fluxograma: novo ícone de informações (i) explicando essas funcionalidades."
+		]
+	},	{
 		"version": "0.2.1",
 		"date": "2026-12-01",
 		"changes": [

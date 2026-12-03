@@ -97,6 +97,7 @@ export function createFlowchart(container, callbacks) {
   let isOrganizing = false;
   let hasInitializedView = false;
   let removingEquivalentEdges = false;
+  let handleDragActive = false;
   const statusMenu = document.createElement("div");
   statusMenu.className = "flow-status-menu hidden";
   statusMenu.setAttribute("role", "group");
@@ -149,7 +150,17 @@ export function createFlowchart(container, callbacks) {
     grid: { visible: true, type: "dot", args: { color: "#dce4df", thickness: 1 } },
     panning: { enabled: true },
     mousewheel: { enabled: true, modifiers: ["ctrl", "meta"], minScale: 0.45, maxScale: 1.8 },
-    interacting: { nodeMovable: true, magnetConnectable: false },
+    clickThreshold: 4,
+    // Cards só se movem quando o arrasto começa na alça; linhas nunca se movem
+    interacting: {
+      nodeMovable: (view) => handleDragActive && view.cell.getData()?.type !== "phase",
+      magnetConnectable: false,
+      edgeMovable: false,
+      edgeLabelMovable: false,
+      vertexMovable: true,
+      vertexAddable: false,
+      vertexDeletable: true,
+    },
     connecting: {
       allowBlank: false,
       allowLoop: false,
@@ -159,7 +170,7 @@ export function createFlowchart(container, callbacks) {
       connector: { name: "rounded", args: { radius: 8 } },
       createEdge() {
         return this.createEdge({
-          attrs: { line: edgeLine(true) },
+          attrs: { line: edgeLine(true), wrap: { strokeWidth: 16 } },
           data: { blocking: true, userCreated: true },
         });
       },
@@ -183,7 +194,7 @@ export function createFlowchart(container, callbacks) {
       const target = data.originalTarget || originalCellId(edge.getTargetCellId());
       if (!source || !target) continue;
       const key = `${source}:${target}:${data.relation || ""}`;
-      uniqueEdges.set(key, { source, target, blocking: data.blocking !== false, userCreated: true, relation: data.relation });
+      uniqueEdges.set(key, { source, target, blocking: data.blocking !== false, userCreated: true, relation: data.relation, ...(!source.startsWith("project:") && edge.getVertices().length ? { vertices: edge.getVertices() } : {}) });
     }
     currentEdges = graph.getEdges().map((edge) => ({
       source: edge.getSourceCellId(),
@@ -256,12 +267,14 @@ export function createFlowchart(container, callbacks) {
       height: NODE_HEIGHT,
       zIndex: isProject ? 4 : isDeliverable ? 3 : 2,
       attrs: {
-        body: { x: 0, y: 0, width: NODE_WIDTH, height: BLOCK_HEIGHT, fill, stroke: isProject ? "#17677a" : isDeliverable ? "#3e737d" : "#6e8881", strokeWidth: isProject ? 2 : 1.4, rx: 7, ry: 7, magnet: false, cursor: "move" },
-        label: { text: title, refX: 14, refY: 12, textAnchor: "start", textVerticalAnchor: "top", fontSize: 12, fontWeight: 700, lineHeight: "16px", fill: "#23342f", textWrap: { width: NODE_WIDTH - 28, height: 36, ellipsis: true } },
+        body: { x: 0, y: 0, width: NODE_WIDTH, height: BLOCK_HEIGHT, fill, stroke: isProject ? "#17677a" : isDeliverable ? "#3e737d" : "#6e8881", strokeWidth: isProject ? 2 : 1.4, rx: 7, ry: 7, magnet: false,         cursor: "grab" },
+        label: { text: title, refX: 14, refY: 12, textAnchor: "start", textVerticalAnchor: "top", fontSize: 12, fontWeight: 700, lineHeight: "16px", fill: "#23342f", textWrap: { width: NODE_WIDTH - 52, height: 36, ellipsis: true } },
         teamIndicator: { text: isExternal ? "↗" : "", refX: 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 10, fontWeight: 700, fill: "#17677a" },
         meta: { text: meta, refX: isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 9, fill: "#52645e", textWrap: { width: NODE_WIDTH - (isExternal ? 42 : 28), height: 18, ellipsis: true } },
         priority: { text: isProject || isDeliverable ? "" : priorityIcon(priority), refX: NODE_WIDTH - 23, refY: 54, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: priorityColor(priority) },
         date: { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
+        handle: { x: NODE_WIDTH - 28, y: 6, width: 22, height: 18, rx: 4, ry: 4, fill: "#ffffffb0", stroke: "#9db3ad", strokeWidth: 1, cursor: "move" },
+        handleIcon: { text: "⠿", refX: NODE_WIDTH - 17, refY: 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#52645e", cursor: "move", pointerEvents: "none" },
       },
       markup: [
         { tagName: "rect", selector: "body" },
@@ -270,6 +283,8 @@ export function createFlowchart(container, callbacks) {
         { tagName: "text", selector: "meta" },
         { tagName: "text", selector: "priority" },
         { tagName: "text", selector: "date" },
+        { tagName: "rect", selector: "handle", className: "flow-handle" },
+        { tagName: "text", selector: "handleIcon" },
       ],
       data: { type: node.type, recordId: node.record.recordId || node.record.id, visualId: node.id },
     });
@@ -356,11 +371,25 @@ export function createFlowchart(container, callbacks) {
           && node.record.pathDeliverableId === pathDeliverableId);
         const incomingCount = new Map(laneTasks.map((node) => [node.id, 0]));
         const outgoing = new Map(laneTasks.map((node) => [node.id, []]));
-        for (const edge of currentEdges) {
-          if (incomingCount.has(edge.source) && incomingCount.has(edge.target)) {
-            outgoing.get(edge.source).push(edge.target);
-            incomingCount.set(edge.target, incomingCount.get(edge.target) + 1);
+        const laneEdges = currentEdges.filter((edge) => incomingCount.has(edge.source) && incomingCount.has(edge.target));
+        const adjacency = new Map(laneTasks.map((node) => [node.id, []]));
+        laneEdges.forEach((edge) => adjacency.get(edge.source).push(edge.target));
+        // Arestas que fecham ciclo (ex.: A→B e B→A) são ignoradas no cálculo de colunas
+        const state = new Map();
+        const backEdges = new Set();
+        const visit = (id) => {
+          state.set(id, 1);
+          for (const target of adjacency.get(id)) {
+            if (state.get(target) === 1) backEdges.add(`${id}>${target}`);
+            else if (!state.has(target)) visit(target);
           }
+          state.set(id, 2);
+        };
+        laneTasks.forEach((node) => { if (!state.has(node.id)) visit(node.id); });
+        for (const edge of laneEdges) {
+          if (backEdges.has(`${edge.source}>${edge.target}`) || edge.source === edge.target) continue;
+          outgoing.get(edge.source).push(edge.target);
+          incomingCount.set(edge.target, incomingCount.get(edge.target) + 1);
         }
         const ranks = new Map(laneTasks.map((node) => [node.id, 0]));
         const queue = laneTasks.filter((node) => incomingCount.get(node.id) === 0).map((node) => node.id);
@@ -384,7 +413,8 @@ export function createFlowchart(container, callbacks) {
         const pathHeight = Math.max(NODE_HEIGHT + 34, pathMaxRows * (NODE_HEIGHT + 35) + 12);
         for (const [rank, columnNodes] of columns) {
           lastColumn = Math.max(lastColumn, rank);
-          columnNodes.sort((first, second) => first.record.name.localeCompare(second.record.name, "pt-BR"));
+          // Ordem de cadastro: atividades novas entram sempre na última linha paralela
+          columnNodes.sort((first, second) => currentNodes.indexOf(first) - currentNodes.indexOf(second));
           columnNodes.forEach((node, row) => {
             const fallback = { x: laneStartX + 16 + Math.max(0, rank) * (NODE_WIDTH + 90), y: pathTop + row * (NODE_HEIGHT + 35) };
             const stored = data.positions?.[node.id];
@@ -420,10 +450,10 @@ export function createFlowchart(container, callbacks) {
       if (!currentNodes.some((node) => node.id === edge.source) || !currentNodes.some((node) => node.id === edge.target)) continue;
       const isProjectTaskEdge = edge.source === projectNode?.id && edge.target.startsWith("task:") && projectTrunkX !== null;
       const vertices = isProjectTaskEdge ? [
-        { x: projectTrunkX, y: positions[edge.source].y + BLOCK_HEIGHT / 2 },
-        { x: projectTrunkX, y: positions[edge.target].y + BLOCK_HEIGHT / 2 },
-        { x: positions[edge.target].x - 24, y: positions[edge.target].y + BLOCK_HEIGHT / 2 },
-      ] : undefined;
+        { x: projectTrunkX, y: positions[edge.source].y + NODE_HEIGHT / 2 },
+        { x: projectTrunkX, y: positions[edge.target].y + NODE_HEIGHT / 2 },
+        { x: positions[edge.target].x - 24, y: positions[edge.target].y + NODE_HEIGHT / 2 },
+      ] : edge.vertices?.length ? edge.vertices : undefined;
       graph.addEdge({
         zIndex: 1,
         source: { cell: edge.source, port: "out" },
@@ -431,7 +461,7 @@ export function createFlowchart(container, callbacks) {
         vertices,
         router: { name: "manhattan", args: { padding: 18 } },
         connector: { name: "rounded", args: { radius: 8 } },
-        attrs: { line: edgeLine(edge.blocking !== false) },
+        attrs: { line: edgeLine(edge.blocking !== false), wrap: { strokeWidth: 16 } },
         data: { blocking: edge.blocking, userCreated: edge.userCreated === true, relation: edge.relation, originalSource: edge.originalSource, originalTarget: edge.originalTarget },
       });
     }
@@ -459,6 +489,13 @@ export function createFlowchart(container, callbacks) {
     edge.setLabels([]);
     persistEdges();
   });
+
+  // node:mousedown é emitido antes do X6 decidir se o card pode ser arrastado
+  graph.on("node:mousedown", ({ e }) => {
+    handleDragActive = Boolean(e.target?.closest?.(".flow-handle"));
+  });
+  graph.on("node:mouseup", () => { handleDragActive = false; });
+  document.addEventListener("mouseup", () => { handleDragActive = false; });
 
   graph.on("view:render", ({ view }) => {
     if (view.isNodeView()) view.hideTools();
@@ -489,7 +526,28 @@ export function createFlowchart(container, callbacks) {
     }
   });
 
+  // Duplo clique na linha cria um ponto de dobra; os pontos aparecem ao passar o mouse e se arrastam
+  graph.on("edge:dblclick", ({ edge, e }) => {
+    clearTimeout(edgeClickTimer);
+    if (edge.getSourceCellId()?.startsWith("project:")) return;
+    const point = graph.clientToLocal(e.clientX, e.clientY);
+    edge.appendVertex({ x: Math.round(point.x), y: Math.round(point.y) });
+  });
+  graph.on("edge:mouseenter", ({ edge }) => {
+    if (!edge.getSourceCellId()?.startsWith("project:") && !edge.hasTool("vertices")) edge.addTools({ name: "vertices", args: { addable: false, stopPropagation: true } });
+  });
+  graph.on("edge:mouseleave", ({ edge }) => edge.removeTool("vertices"));
+  graph.on("edge:change:vertices", persistEdges);
+
+  let edgeClickTimer = null;
   graph.on("edge:click", ({ edge }) => {
+    clearTimeout(edgeClickTimer);
+    // Aguarda para saber se é um duplo clique (criar ponto de dobra) antes de alternar o bloqueio
+    edgeClickTimer = setTimeout(() => toggleEdgeBlocking(edge), 200);
+  });
+
+  function toggleEdgeBlocking(edge) {
+    if (!graph.getCellById(edge.id)) return;
     if (!edge.getSourceCellId()?.startsWith("task:") || !edge.getTargetCellId()?.startsWith("task:")) return;
     const blocking = edge.getData()?.blocking !== false;
     const data = edge.getData() || {};
@@ -503,7 +561,7 @@ export function createFlowchart(container, callbacks) {
       visualEdge.setLabels([]);
     }
     persistEdges();
-  });
+  }
 
   graph.on("edge:removed", ({ edge }) => {
     if (isDrawing || removingEquivalentEdges) return;
@@ -535,6 +593,7 @@ export function createFlowchart(container, callbacks) {
     },
     autoLayout(onlyDeliverableIds = null, fitView = true) {
       if (currentNodes.some((node) => node.type === "phase")) {
+        currentEdges = currentEdges.map(({ vertices, ...edge }) => edge);
         const positions = onlyDeliverableIds?.length ? this.getPositions() : {};
         if (onlyDeliverableIds?.length) {
           const targets = new Set(onlyDeliverableIds);
@@ -544,6 +603,7 @@ export function createFlowchart(container, callbacks) {
           }
         }
         draw({ nodes: currentNodes, edges: currentEdges, positions });
+        persistEdges();
         if (fitView) fitToContent();
         persistPositions();
         return;

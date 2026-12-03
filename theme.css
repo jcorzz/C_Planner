@@ -43,6 +43,13 @@
 .flow-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; padding: 9px 12px; border: 1px solid #e3e8e2; border-bottom: 0; border-radius: 6px 6px 0 0; color: #77847c; background: #fff; font-size: 9px; }
 .flow-legend > span { display: flex; align-items: center; gap: 5px; }
 .flow-legend-note { margin-left: auto; color: #929d95; }
+.flow-help { position: relative; }
+.flow-help summary { list-style: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #9db3ad; border-radius: 50%; color: #3e737d; font: italic 700 11px Georgia, serif; cursor: pointer; }
+.flow-help summary::-webkit-details-marker { display: none; }
+.flow-help[open] summary { background: #3e737d; color: #fff; }
+.flow-help-body { position: absolute; top: 26px; right: 0; z-index: 30; width: 340px; padding: 12px 14px; border: 1px solid #d5ddd8; border-radius: 8px; background: #fff; color: #3f4f48; box-shadow: 0 8px 24px rgb(0 0 0 / 16%); font-size: 11px; line-height: 1.45; }
+.flow-help-body ul { margin: 8px 0 0; padding-left: 16px; }
+.flow-help-body li { margin-bottom: 5px; }
 .flow-state { width: 10px; height: 10px; border: 1px solid #91a09a; border-radius: 3px; }
 .state-not-started { background: #e8ecea; }.state-ready { background: #fbefc7; }.state-progress { background: #f5c27d; }.state-done { background: #d8eee0; }.state-blocked { background: #b8bfbd; }.state-cancelled { background: #e8aaa6; }
 .flow-canvas-wrap { position: relative; min-height: 440px; height: calc(100vh - 300px); max-height: 760px; overflow: hidden; border: 1px solid #e1e7e1; border-radius: 0 0 7px 7px; background: #fbfcfa; }

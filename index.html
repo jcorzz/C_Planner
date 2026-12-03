@@ -57,6 +57,22 @@
             <span><i class="flow-state state-blocked"></i>Bloqueada</span>
             <span><i class="flow-state state-cancelled"></i>Cancelada</span>
             <span class="flow-legend-note">Selecione um bloco e use + para adicionar uma etapa.</span>
+            <details class="flow-help">
+              <summary title="Como usar o fluxograma" aria-label="Como usar o fluxograma">i</summary>
+              <div class="flow-help-body">
+                <strong>Como usar o fluxograma</strong>
+                <ul>
+                  <li><b>Mover a folha:</b> arraste em qualquer área vazia ou sobre um card (fora da alça).</li>
+                  <li><b>Mover um card:</b> arraste pela alça ⠿ no canto inferior direito do card.</li>
+                  <li><b>Selecionar / adicionar:</b> clique no card e use o botão + para criar uma etapa; × exclui e ✓ conclui o entregável.</li>
+                  <li><b>Editar:</b> duplo clique no card. Clique com o botão direito para alterar o status.</li>
+                  <li><b>Bloquear linha:</b> clique uma vez na linha entre duas atividades para alternar entre bloqueio (vermelha) e normal (tracejada).</li>
+                  <li><b>Mover a linha:</b> duplo clique na linha cria um ponto de dobra; arraste o ponto para mudar o trajeto e duplo clique nele para remover. Não vale para linhas que saem do projeto.</li>
+                  <li><b>Organizar:</b> refaz o layout e remove os pontos de dobra. Ao criar uma atividade o layout é refeito sem mudar o zoom.</li>
+                  <li><b>Zoom:</b> Ctrl + roda do mouse.</li>
+                </ul>
+              </div>
+            </details>
           </div>
           <div class="flow-canvas-wrap">
             <div id="flow-canvas" class="flow-canvas"></div>
@@ -226,7 +242,7 @@
     </dialog>
     <input id="backup-file" type="file" accept="application/json,.json" hidden />
     <input id="ics-file" type="file" accept=".ics,text/calendar" hidden />
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
