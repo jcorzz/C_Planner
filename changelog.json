@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.3.0",
+		"date": "2026-12-03",
+		"changes": [
+			"Cadastro de projeto: os entregáveis têm o mesmo visual das fases e podem ser reordenados (arrastando ou com as setas). Ao salvar uma nova ordem, o C_Planner pergunta se o fluxograma deve ser reordenado.",
+			"Fluxograma: nova ligação entre atividades pelo botão no canto inferior direito do card; a linha sai do card e fica sempre abaixo dos cards.",
+			"Fluxograma: clique com o botão direito na linha para excluir a linha ou criar/remover ponto de quebra (o duplo clique foi removido). Ligações entre linhas diferentes já nascem com dois pontos de quebra, também ao clicar em Organizar.",
+			"Fluxograma: cada atividade aparece em um único card, mesmo ligada a vários entregáveis ou atividades; o espaçamento entre linhas de cards foi aumentado.",
+			"Janelas de confirmação e de atualização pronta agora usam a identidade visual do C_Planner."
+		]
+	},	{
 		"version": "0.2.2",
 		"date": "2026-12-03",
 		"changes": [

@@ -66,8 +66,10 @@
                   <li><b>Mover um card:</b> arraste pela alça ⠿ no canto inferior direito do card.</li>
                   <li><b>Selecionar / adicionar:</b> clique no card e use o botão + para criar uma etapa; × exclui e ✓ conclui o entregável.</li>
                   <li><b>Editar:</b> duplo clique no card. Clique com o botão direito para alterar o status.</li>
+                  <li><b>Ligar atividades:</b> arraste do botão ⇢ (canto inferior direito de uma atividade) até outra atividade para criar uma linha de bloqueio entre elas.</li>
                   <li><b>Bloquear linha:</b> clique uma vez na linha entre duas atividades para alternar entre bloqueio (vermelha) e normal (tracejada).</li>
-                  <li><b>Mover a linha:</b> duplo clique na linha cria um ponto de dobra; arraste o ponto para mudar o trajeto e duplo clique nele para remover. Não vale para linhas que saem do projeto.</li>
+                  <li><b>Mover a linha:</b> clique com o botão direito na linha e escolha “Criar ponto de quebra”; arraste o ponto para mudar o trajeto e, para removê-lo, clique com o botão direito sobre o ponto e escolha “Remover ponto de quebra”. Não vale para linhas que saem do projeto.</li>
+                  <li><b>Excluir linha:</b> clique com o botão direito na linha entre duas atividades e escolha “Excluir linha”.</li>
                   <li><b>Organizar:</b> refaz o layout e remove os pontos de dobra. Ao criar uma atividade o layout é refeito sem mudar o zoom.</li>
                   <li><b>Zoom:</b> Ctrl + roda do mouse.</li>
                 </ul>
@@ -204,8 +206,9 @@
           <ol class="project-phase-list" id="project-phases-list"></ol>
         </div>
         <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-deliverables" aria-labelledby="project-tab-deliverables">
+                  <div class="project-planning-heading"><div><strong>Entregáveis do projeto</strong><small>Defina a ordem dos entregáveis arrastando ou usando as setas ↑ ↓.</small></div></div>
           <div class="phase-add-row deliverable-add-row"><input id="new-project-deliverable" maxlength="100" placeholder="Novo entregável" aria-label="Nome do entregável" /><select id="new-project-deliverable-phase" data-deliverable-phase aria-label="Fase do entregável"></select><button class="button button-secondary action-button" type="button" id="add-project-deliverable">＋ Adicionar</button></div>
-          <div class="deliverable-editor-scroll"><table class="deliverable-editor-table"><tbody id="project-deliverable-rows"></tbody></table><p class="deliverable-editor-empty hidden" id="deliverable-editor-empty">Nenhum entregável cadastrado. Adicione o primeiro acima.</p></div>
+          <div class="deliverable-editor-scroll"><ol class="project-phase-list project-deliverable-list" id="project-deliverable-rows"></ol><p class="deliverable-editor-empty hidden" id="deliverable-editor-empty">Nenhum entregável cadastrado. Adicione o primeiro acima.</p></div>
         </div>
         <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-history" aria-labelledby="project-tab-history">
           <div class="project-planning-heading"><div><strong>Histórico do projeto</strong><small>Conclusões, reaberturas e alterações de fases e entregáveis, da mais recente para a mais antiga.</small></div></div>

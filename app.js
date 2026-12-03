@@ -1,4 +1,4 @@
-import { createFlowchart } from "./flowchart.js";
+﻿import { createFlowchart } from "./flowchart.js";
 import changelog from "./changelog.json";
 
 const APP_VERSION = __APP_VERSION__;
@@ -842,7 +842,8 @@ function renderFlowchart() {
     ...projectPhases.map((phase, index) => ({ id: `phase:${project.id}:${index}`, type: "phase", record: { id: `${project.id}:${index}`, projectId: project.id, name: phase,     phaseIndex: index, completedAt: project.completedPhases?.[phase] || "", status: phase === BACKLOG_PHASE ? "" : getPhaseStatus(project, phase) } })),
         ...projectDeliverables.map((deliverable) => ({ id: `deliverable:${deliverable.id}`, type: "deliverable", record: { ...deliverable, completed: isDeliverableCompleted(deliverable), completedAt: deliverable.completedAt || project.completedPhases?.[deliverable.phase] || "", phaseIndex: Math.max(0, projectPhases.indexOf(deliverable.phase || BACKLOG_PHASE)) } })),
     ...projectTasks.flatMap((task) => {
-      const pathDeliverables = [...(taskDeliverablePaths.get(task.id) || [])];
+      // Um único card por atividade, no caminho do seu entregável principal; as demais ligações são só linhas
+      const pathDeliverables = [...(taskDeliverablePaths.get(task.id) || [])].slice(0, 1);
       return pathDeliverables.map((deliverableId) => {
         const deliverable = projectDeliverables.find((item) => item.id === deliverableId);
         const phase = deliverable?.phase || BACKLOG_PHASE;
@@ -869,9 +870,7 @@ function renderFlowchart() {
     const targetNodes = findVisualNodes(edge.target);
     for (const source of sourceNodes) {
       for (const target of targetNodes) {
-        if (source.type === "task" && target.type === "task" && source.record.pathDeliverableId !== target.record.pathDeliverableId) continue;
-        if (edge.relation === "task-deliverable" && source.type === "task" && target.type === "deliverable" && source.record.pathDeliverableId !== target.record.id) continue;
-        if (source.type === "task" && target.type === "task" && source.record.pathDeliverableId !== target.record.pathDeliverableId) continue;
+        if (edge.relation === "task-deliverable" && source.type === "task" && target.type === "deliverable" && !(taskDeliverablePaths.get(source.record.recordId) || new Set()).has(target.record.id)) continue;
         expandedEdges.push({ ...edge, source: source.id, target: target.id, originalSource: edge.source, originalTarget: edge.target });
       }
     }
@@ -1349,7 +1348,7 @@ function updateProjectCompletionUi() {
     row.classList.toggle("is-completed", Boolean(date));
     row.classList.toggle("is-frozen", select?.value === "Congelada");
   });
-  document.querySelectorAll("#project-deliverable-rows tr[data-deliverable-id]").forEach((row) => {
+  document.querySelectorAll("#project-deliverable-rows .deliverable-row").forEach((row) => {
     const deliverable = deliverables.find((item) => item.id === row.dataset.deliverableId);
     const done = deliverable ? isDeliverableCompleted(deliverable) : false;
     const date = deliverable?.completedAt || project?.completedPhases?.[deliverable?.phase];
@@ -1382,6 +1381,20 @@ function askText(title, label, initial = "", { required = false } = {}) {
     document.body.append(dialog);
     dialog.showModal();
     input.select();
+  });
+}
+
+function askConfirm(title, message, { confirmLabel = "Sim", cancelLabel = "Não" } = {}) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "task-dialog entity-dialog add-type-dialog";
+    dialog.innerHTML = `<form method="dialog"><div class="dialog-header"><div><h2>${escapeHtml(title)}</h2></div></div><p class="confirm-message">${escapeHtml(message)}</p><div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel>${escapeHtml(cancelLabel)}</button><button class="button button-primary" type="submit">${escapeHtml(confirmLabel)}</button></div></form>`;
+    let result = false;
+    dialog.querySelector("form").addEventListener("submit", () => { result = true; });
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+    document.body.append(dialog);
+    dialog.showModal();
   });
 }
 
@@ -1530,11 +1543,52 @@ function wirePhaseMenu(menu) {
   menu.addEventListener("click", (event) => { if (event.target.closest(".phase-menu-list")) setTimeout(() => menu.removeAttribute("open"), 0); });
 }
 
+let draggedDeliverableRow = null;
+
+function wireDeliverableReorder(row) {
+  const list = document.querySelector("#project-deliverable-rows");
+  row.addEventListener("dragstart", (event) => {
+    if (event.target !== row) return;
+    draggedDeliverableRow = row;
+    row.classList.add("is-dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", row.dataset.deliverableId || "");
+  });
+  row.addEventListener("dragend", () => {
+    draggedDeliverableRow = null;
+    row.classList.remove("is-dragging");
+    list.querySelectorAll(".drag-over").forEach((item) => item.classList.remove("drag-over"));
+  });
+  row.addEventListener("dragover", (event) => { if (!draggedDeliverableRow) return; event.preventDefault(); row.classList.add("drag-over"); });
+  row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+  row.addEventListener("drop", (event) => {
+    event.preventDefault();
+    row.classList.remove("drag-over");
+    const dragged = draggedDeliverableRow;
+    draggedDeliverableRow = null;
+    if (!dragged || dragged === row) return;
+    const rows = [...list.children];
+    if (rows.indexOf(dragged) < rows.indexOf(row)) row.after(dragged);
+    else row.before(dragged);
+  });
+  row.querySelector("[data-deliverable-grip]").addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const sibling = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+    if (!sibling) return;
+    if (event.key === "ArrowUp") sibling.before(row); else sibling.after(row);
+    row.querySelector("[data-deliverable-grip]").focus();
+  });
+}
+
 function appendProjectDeliverableRow(deliverable = {}, phases = [...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase)) {
-  const row = document.createElement("tr");
+  const row = document.createElement("li");
+  row.className = "project-phase-row deliverable-row";
+  row.draggable = true;
   row.dataset.deliverableId = deliverable.id || "";
-  row.innerHTML = `<td class="deliverable-name-cell"><input class="deliverable-name-input" data-deliverable-name maxlength="100" aria-label="Nome do entregável" value="${escapeHtml(deliverable.name || "")}" placeholder="Nome do entregável" /><span class="completion-badge hidden"></span></td><td class="deliverable-phase-cell"><select data-deliverable-phase aria-label="Fase do entregável">${phases.map((phase) => `<option value="${escapeHtml(phase)}" ${phase === (deliverable.phase || BACKLOG_PHASE) ? "selected" : ""}>${escapeHtml(phase)}</option>`).join("")}</select></td><td class="deliverable-row-actions"><details class="phase-menu"><summary aria-label="Mais ações do entregável" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" class="completion-toggle hidden">Concluir</button><button type="button" class="danger deliverable-remove">Remover</button></div></details></td>`;
+  row.innerHTML = `<button class="phase-grip" type="button" data-deliverable-grip aria-label="Reordenar entregável (arraste ou use as setas ↑ ↓)" title="Arraste para reordenar">⠿</button><div class="phase-main"><input class="deliverable-name-input" data-deliverable-name maxlength="100" aria-label="Nome do entregável" value="${escapeHtml(deliverable.name || "")}" placeholder="Nome do entregável" /><small class="phase-meta"><span class="completion-badge hidden"></span></small></div><select class="phase-status-select deliverable-phase-select" data-deliverable-phase aria-label="Fase do entregável">${phases.map((phase) => `<option value="${escapeHtml(phase)}" ${phase === (deliverable.phase || BACKLOG_PHASE) ? "selected" : ""}>${escapeHtml(phase)}</option>`).join("")}</select><details class="phase-menu"><summary aria-label="Mais ações do entregável" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" class="completion-toggle hidden">Concluir</button><button type="button" class="danger deliverable-remove">Remover</button></div></details>`;
   wirePhaseMenu(row.querySelector(".phase-menu"));
+  wireDeliverableReorder(row);
   const phaseSelect = row.querySelector("[data-deliverable-phase]");
   const savedDeliverable = deliverables.find((item) => item.id === deliverable.id);
   if (savedDeliverable) {
@@ -1569,7 +1623,7 @@ function appendProjectDeliverableRow(deliverable = {}, phases = [...document.que
 }
 
 function updateDeliverableEditorEmpty() {
-  const hasRows = document.querySelectorAll("#project-deliverable-rows tr").length > 0;
+  const hasRows = document.querySelectorAll("#project-deliverable-rows .deliverable-row").length > 0;
   document.querySelector("#deliverable-editor-empty").classList.toggle("hidden", hasRows);
 }
 
@@ -1613,7 +1667,7 @@ function openProjectDialog(id = "") {
   document.querySelector("#project-dialog").showModal();
 }
 
-function handleProjectSave(event) {
+async function handleProjectSave(event) {
   event.preventDefault();
   const id = document.querySelector("#project-id").value || crypto.randomUUID();
   const oldProject = projects.find((item) => item.id === id);
@@ -1627,7 +1681,7 @@ function handleProjectSave(event) {
   }
   const phases = [...new Set([...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))];
   phases.push(BACKLOG_PHASE);
-  const deliverableRows = [...document.querySelectorAll("#project-deliverable-rows tr")];
+  const deliverableRows = [...document.querySelectorAll("#project-deliverable-rows .deliverable-row")];
   const deliverableNames = deliverableRows.map((row) => row.querySelector("[data-deliverable-name]").value.trim()).filter(Boolean);
   if (new Set(deliverableNames.map((value) => value.toLocaleLowerCase("pt-BR"))).size !== deliverableNames.length) {
     showToast("Os nomes dos entregáveis precisam ser únicos neste projeto.");
@@ -1685,7 +1739,16 @@ function handleProjectSave(event) {
   const newDeliverables = nextDeliverables.filter((item) => !oldDeliverables.some((oldItem) => oldItem.id === item.id));
   const phasesChanged = JSON.stringify(oldProject?.phases || [BACKLOG_PHASE]) !== JSON.stringify(phases);
   const assignmentsChanged = nextDeliverables.some((item) => oldDeliverables.find((oldItem) => oldItem.id === item.id)?.phase !== item.phase);
+  const orderChanged = oldDeliverables.map((item) => item.id).join("\u0000") !== nextDeliverables.filter((item) => oldDeliverables.some((oldItem) => oldItem.id === item.id)).map((item) => item.id).join("\u0000");
   const shouldOrganizeFlow = !oldProject || newDeliverables.length > 0 || phasesChanged || assignmentsChanged;
+  const reorderFlow = Boolean(oldProject) && orderChanged && await askConfirm("Reordenar fluxograma?", "A ordem dos entregáveis foi alterada. Deseja reordenar o fluxograma com a nova ordem?", { confirmLabel: "Reordenar", cancelLabel: "Manter ordem atual" });
+  if (reorderFlow) {
+    const projectDeliverableIds = new Set(nextDeliverables.map((item) => item.id));
+    for (const positionId of Object.keys(graphPositions)) {
+      const pathId = positionId.startsWith("task:") && positionId.includes(":path:") ? positionId.split(":path:")[1] : "";
+      if ((positionId.startsWith("deliverable:") && projectDeliverableIds.has(positionId.slice("deliverable:".length))) || projectDeliverableIds.has(pathId)) delete graphPositions[positionId];
+    }
+  }
   const nextDeliverableIds = new Set(nextDeliverables.map((item) => item.id));
   const removedDeliverableIds = new Set(oldDeliverables.filter((item) => !nextDeliverableIds.has(item.id)).map((item) => item.id));
   if (removedDeliverableIds.size) {
@@ -1719,7 +1782,7 @@ function handleProjectSave(event) {
   renderTable();
   if (currentView === "flowchart") {
     renderFlowchart();
-    if (shouldOrganizeFlow) flowchart?.autoLayout(null, false);
+    if (shouldOrganizeFlow || reorderFlow) flowchart?.autoLayout(null, false);
   }
   else renderSecondary("projects");
   showToast(oldProject ? "Projeto atualizado." : "Projeto cadastrado.");
@@ -1907,6 +1970,10 @@ function showToast(message) {
 
 document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
 window.cPlanner?.onUpdateStatus((message) => showToast(message));
+window.cPlanner?.onUpdateDownloaded?.(async (version) => {
+  const restart = await askConfirm("Atualização pronta", `A versão ${version} foi baixada. Reinicie o C_Planner para instalá-la.`, { confirmLabel: "Reiniciar agora", cancelLabel: "Depois" });
+  if (restart) window.cPlanner.installUpdate();
+});
 document.querySelector("#add-task-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#empty-add-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#export-button").addEventListener("click", exportBackup);

@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --petrol: #17677a;
   --petrol-dark: #103b49;
 }
@@ -201,6 +201,7 @@
 .entity-dialog .section-description { margin: -7px 0 14px; color: #7d8881; font-size: 11px; }
 .add-type-dialog { width: min(440px, calc(100vw - 24px)); padding: 22px; }
 .add-type-dialog .section-description { margin: -7px 0 18px; }
+.add-type-dialog .confirm-message { margin: 0 0 18px; color: #4a594e; font-size: 13px; line-height: 1.5; }
 .add-type-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .add-type-options .button { min-height: 74px; flex-direction: column; gap: 7px; color: #31535b; background: #f7faf9; font-size: 12px; }
 .add-type-options .button[hidden] { display: none; }
@@ -229,6 +230,12 @@
 .project-phase-row{position:relative;gap:10px;min-height:46px;padding:6px 8px}
 .project-phase-row.phase-backlog{margin-top:10px;border-style:dashed;background:transparent;opacity:.85;min-height:38px}
 .project-phase-row.is-dragging{opacity:.4}
+.project-deliverable-list{max-height:300px}
+.deliverable-row .phase-main{gap:0}
+.deliverable-row .deliverable-name-input{width:100%;min-height:26px;padding:3px 6px;border:1px solid transparent;border-radius:4px;background:transparent;color:#39483f;font:inherit;font-size:13px;font-weight:550}
+.deliverable-row .deliverable-name-input:hover,.deliverable-row .deliverable-name-input:focus{border-color:#dfe6df;background:#fff}
+.deliverable-row .phase-meta:has(.completion-badge.hidden){display:none}
+.deliverable-row .deliverable-phase-select{max-width:180px}
 .project-phase-row.drag-over{border-color:#17677a;box-shadow:0 -2px 0 #17677a}
 .phase-grip{border:0;background:none;color:#9aa89f;font-size:16px;line-height:1;cursor:grab;padding:2px 4px;border-radius:4px}
 .phase-grip:hover,.phase-grip:focus-visible{color:#17677a;background:#edf2ee}

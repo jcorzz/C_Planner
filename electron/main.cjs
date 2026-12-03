@@ -76,30 +76,10 @@ function configureAutoUpdater() {
     console.error("Falha na atualização do C_Planner:", error);
     sendUpdateStatus("Não foi possível verificar ou baixar atualizações. O C_Planner continuará funcionando normalmente.");
   });
-  autoUpdater.on("update-downloaded", async ({ version }) => {
-    const result = await dialog.showMessageBox(mainWindow, {
-      type: "info",
-      title: "Atualização pronta",
-      message: `A versão ${version} foi baixada. Reinicie o C_Planner para instalá-la.`,
-      buttons: ["Reiniciar agora", "Depois"],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (result.response !== 0) return;
-
-    try {
-      await backupUserData();
-      autoUpdater.quitAndInstall(false, true);
-    } catch (error) {
-      console.error("Falha ao criar backup antes da atualização:", error);
-      await dialog.showMessageBox(mainWindow, {
-        type: "error",
-        title: "Atualização não instalada",
-        message: "Não foi possível criar o backup dos dados. O C_Planner continuará nesta versão e seus dados foram mantidos.",
-        buttons: ["OK"],
-      });
-    }
+  autoUpdater.on("update-downloaded", ({ version }) => {
+    // A confirmação é exibida pelo próprio C_Planner (renderer), com a identidade visual do app
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send("app:update-downloaded", version);
   });
 
   autoUpdater.checkForUpdates().catch((error) => {
@@ -107,6 +87,16 @@ function configureAutoUpdater() {
     sendUpdateStatus("Não foi possível verificar atualizações. O C_Planner continuará funcionando normalmente.");
   });
 }
+
+ipcMain.handle("app:install-update", async () => {
+  try {
+    await backupUserData();
+    autoUpdater.quitAndInstall(false, true);
+  } catch (error) {
+    console.error("Falha ao criar backup antes da atualização:", error);
+    sendUpdateStatus("Atualização não instalada: não foi possível criar o backup dos dados. O C_Planner continuará nesta versão e seus dados foram mantidos.");
+  }
+});
 
 ipcMain.handle("app:check-updates", async () => {
   if (!app.isPackaged || testBuild || devServerUrl) {

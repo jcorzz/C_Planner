@@ -3,6 +3,12 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("cPlanner", {
   getInstalledVersion: () => ipcRenderer.invoke("app:get-version"),
   checkForUpdates: () => ipcRenderer.invoke("app:check-updates"),
+  installUpdate: () => ipcRenderer.invoke("app:install-update"),
+  onUpdateDownloaded: (callback) => {
+    const listener = (_event, version) => callback(version);
+    ipcRenderer.on("app:update-downloaded", listener);
+    return () => ipcRenderer.removeListener("app:update-downloaded", listener);
+  },
   exportPdf: (payload) => ipcRenderer.invoke("app:export-pdf", payload),
   getStorageSnapshot: () => {
     const snapshot = {};

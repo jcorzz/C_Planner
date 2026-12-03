@@ -4,7 +4,18 @@ import dagre from "dagre";
 const NODE_WIDTH = 228;
 const NODE_HEIGHT = 118;
 const BLOCK_HEIGHT = 88;
+// Padding menor e passo de grade fino para o roteador achar caminhos entre cards próximos (sem cair no fallback que atravessa cards)
+const EDGE_ROUTER_ARGS = { padding: 8, step: 5, maxLoopCount: 10000 };
 const TASK_STATUSES = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
+function rowGapVertices(sourceBox, targetBox) {
+  if (!sourceBox || !targetBox || Math.abs(sourceBox.getCenter().x - targetBox.getCenter().x) <= 20) return null;
+  const below = targetBox.y > sourceBox.y + sourceBox.height + 10;
+  const above = targetBox.y + targetBox.height + 10 < sourceBox.y;
+  if (!below && !above) return null;
+  const y = below ? (sourceBox.y + sourceBox.height + targetBox.y) / 2 : (targetBox.y + targetBox.height + sourceBox.y) / 2;
+  return [{ x: sourceBox.getCenter().x, y }, { x: targetBox.getCenter().x, y }];
+}
+
 const titleMeasureContext = document.createElement("canvas").getContext("2d");
 
 function wrapNodeTitle(title) {
@@ -77,7 +88,7 @@ function edgeLine(blocking) {
 
 function buildLayout(nodes, edges) {
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: "LR", nodesep: 42, ranksep: 100, marginx: 40, marginy: 45 });
+  graph.setGraph({ rankdir: "LR", nodesep: 70, ranksep: 100, marginx: 40, marginy: 45 });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const node of nodes) graph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
   for (const edge of edges) {
@@ -154,28 +165,36 @@ export function createFlowchart(container, callbacks) {
     // Cards só se movem quando o arrasto começa na alça; linhas nunca se movem
     interacting: {
       nodeMovable: (view) => handleDragActive && view.cell.getData()?.type !== "phase",
-      magnetConnectable: false,
+      magnetConnectable: true,
       edgeMovable: false,
       edgeLabelMovable: false,
       vertexMovable: true,
       vertexAddable: false,
-      vertexDeletable: true,
+      vertexDeletable: false,
     },
     connecting: {
       allowBlank: false,
       allowLoop: false,
       allowMulti: true,
       snap: true,
-      router: { name: "manhattan", args: { padding: 18 } },
+      // A linha parte do card (não do botão) já durante o arrasto
+      sourceAnchor: "nodeCenter",
+      connectionPoint: { name: "boundary", args: { selector: "body" } },
+      router: { name: "manhattan", args: EDGE_ROUTER_ARGS },
       connector: { name: "rounded", args: { radius: 8 } },
       createEdge() {
         return this.createEdge({
+          zIndex: 1,
           attrs: { line: edgeLine(true), wrap: { strokeWidth: 16 } },
           data: { blocking: true, userCreated: true },
         });
       },
       validateConnection({ sourceCell, targetCell }) {
-        return Boolean(sourceCell && targetCell && sourceCell.id !== targetCell.id);
+        if (!sourceCell || !targetCell || sourceCell.id === targetCell.id) return false;
+        const sourceData = sourceCell.getData?.() || {};
+        const targetData = targetCell.getData?.() || {};
+        if (sourceData.type !== "task" || targetData.type !== "task" || sourceData.recordId === targetData.recordId) return false;
+        return !graph.getEdges().some((edge) => edge.getSourceCellId() === sourceCell.id && edge.getTargetCellId() === targetCell.id);
       },
     },
   });
@@ -275,6 +294,8 @@ export function createFlowchart(container, callbacks) {
         date: { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
         handle: { x: NODE_WIDTH - 28, y: 6, width: 22, height: 18, rx: 4, ry: 4, fill: "#ffffffb0", stroke: "#9db3ad", strokeWidth: 1, cursor: "move" },
         handleIcon: { text: "⠿", refX: NODE_WIDTH - 17, refY: 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#52645e", cursor: "move", pointerEvents: "none" },
+        connector: { x: NODE_WIDTH - 28, y: NODE_HEIGHT - 24, width: 22, height: 18, rx: 4, ry: 4, fill: node.type === "task" ? "#ffffffb0" : "none", stroke: node.type === "task" ? "#2784f5" : "none", strokeWidth: 1, cursor: "crosshair", magnet: node.type === "task" },
+        connectorIcon: { text: node.type === "task" ? "⇢" : "", refX: NODE_WIDTH - 17, refY: NODE_HEIGHT - 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#2784f5", pointerEvents: "none" },
       },
       markup: [
         { tagName: "rect", selector: "body" },
@@ -285,6 +306,8 @@ export function createFlowchart(container, callbacks) {
         { tagName: "text", selector: "date" },
         { tagName: "rect", selector: "handle", className: "flow-handle" },
         { tagName: "text", selector: "handleIcon" },
+        { tagName: "rect", selector: "connector", className: "flow-connector" },
+        { tagName: "text", selector: "connectorIcon" },
       ],
       data: { type: node.type, recordId: node.record.recordId || node.record.id, visualId: node.id },
     });
@@ -459,7 +482,7 @@ export function createFlowchart(container, callbacks) {
         source: { cell: edge.source, port: "out" },
         target: { cell: edge.target, port: "in" },
         vertices,
-        router: { name: "manhattan", args: { padding: 18 } },
+        router: { name: "manhattan", args: EDGE_ROUTER_ARGS },
         connector: { name: "rounded", args: { radius: 8 } },
         attrs: { line: edgeLine(edge.blocking !== false), wrap: { strokeWidth: 16 } },
         data: { blocking: edge.blocking, userCreated: edge.userCreated === true, relation: edge.relation, originalSource: edge.originalSource, originalTarget: edge.originalTarget },
@@ -473,9 +496,17 @@ export function createFlowchart(container, callbacks) {
     }
   }
 
+  // O X6 traz a linha para frente durante o arrasto; mantém sempre abaixo dos cards.
+  graph.on("edge:change:zIndex", ({ edge, current }) => {
+    if (current !== 1) edge.setZIndex(1);
+  });
+
   graph.on("edge:connected", ({ edge }) => {
     const source = edge.getSourceCellId();
     const target = edge.getTargetCellId();
+    edge.setSource({ cell: source });
+    edge.setTarget({ cell: target });
+    edge.setZIndex(1);
     const blocking = source?.startsWith("task:") && target?.startsWith("task:");
     const sourceNode = currentNodes.find((node) => node.id === source);
     const targetNode = currentNodes.find((node) => node.id === target);
@@ -487,6 +518,11 @@ export function createFlowchart(container, callbacks) {
     });
     edge.attr("line", edgeLine(Boolean(blocking)));
     edge.setLabels([]);
+    // Em linhas diferentes, sai pelo espaço entre as linhas (ponto de quebra padrão) em vez de cruzar a linha dos cards
+    const sourceBox = graph.getCellById(source)?.getBBox();
+    const targetBox = graph.getCellById(target)?.getBBox();
+    const defaultVertices = rowGapVertices(sourceBox, targetBox);
+    if (defaultVertices) edge.setVertices(defaultVertices);
     persistEdges();
   });
 
@@ -526,26 +562,43 @@ export function createFlowchart(container, callbacks) {
     }
   });
 
-  // Duplo clique na linha cria um ponto de dobra; os pontos aparecem ao passar o mouse e se arrastam
-  graph.on("edge:dblclick", ({ edge, e }) => {
-    clearTimeout(edgeClickTimer);
-    if (edge.getSourceCellId()?.startsWith("project:")) return;
+  // Menu de contexto da linha: excluir (entre atividades) e criar ponto de quebra
+  graph.on("edge:contextmenu", ({ edge, e }) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const fromProject = edge.getSourceCellId()?.startsWith("project:");
+    const betweenTasks = edge.getSourceCellId()?.startsWith("task:") && edge.getTargetCellId()?.startsWith("task:");
     const point = graph.clientToLocal(e.clientX, e.clientY);
-    edge.appendVertex({ x: Math.round(point.x), y: Math.round(point.y) });
+    const actions = [];
+    const nearestIndex = edge.getVertices().findIndex((vertex) => Math.hypot(vertex.x - point.x, vertex.y - point.y) <= 14);
+    if (nearestIndex >= 0) actions.push(["Remover ponto de quebra", () => edge.removeVertexAt(nearestIndex)]);
+    else if (!fromProject) actions.push(["Criar ponto de quebra", () => edge.appendVertex({ x: Math.round(point.x), y: Math.round(point.y) })]);
+    if (betweenTasks) actions.push(["Excluir linha", () => graph.removeCell(edge)]);
+    if (!actions.length) return;
+    statusMenu.replaceChildren(...actions.map(([label, run]) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "flow-status-option";
+      option.textContent = label;
+      option.addEventListener("click", () => { closeStatusMenu(); run(); });
+      return option;
+    }));
+    const bounds = container.parentElement.getBoundingClientRect();
+    statusMenu.style.left = `${Math.max(8, Math.min(e.clientX - bounds.left, bounds.width - 190))}px`;
+    statusMenu.style.top = `${Math.max(8, Math.min(e.clientY - bounds.top, bounds.height - 90))}px`;
+    statusMenu.classList.remove("hidden");
+    statusMenu.querySelector("button")?.focus();
   });
   graph.on("edge:mouseenter", ({ edge }) => {
-    if (!edge.getSourceCellId()?.startsWith("project:") && !edge.hasTool("vertices")) edge.addTools({ name: "vertices", args: { addable: false, stopPropagation: true } });
+    if (!edge.getSourceCellId()?.startsWith("project:") && !edge.hasTool("vertices")) edge.addTools({ name: "vertices", args: { addable: false, removable: false, stopPropagation: true } });
   });
   graph.on("edge:mouseleave", ({ edge }) => edge.removeTool("vertices"));
   graph.on("edge:change:vertices", persistEdges);
 
-  let edgeClickTimer = null;
   graph.on("edge:click", ({ edge }) => {
-    clearTimeout(edgeClickTimer);
-    // Aguarda para saber se é um duplo clique (criar ponto de dobra) antes de alternar o bloqueio
-    edgeClickTimer = setTimeout(() => toggleEdgeBlocking(edge), 200);
+    closeStatusMenu();
+    toggleEdgeBlocking(edge);
   });
-
   function toggleEdgeBlocking(edge) {
     if (!graph.getCellById(edge.id)) return;
     if (!edge.getSourceCellId()?.startsWith("task:") || !edge.getTargetCellId()?.startsWith("task:")) return;
@@ -603,6 +656,14 @@ export function createFlowchart(container, callbacks) {
           }
         }
         draw({ nodes: currentNodes, edges: currentEdges, positions });
+        // Os pontos de quebra antigos perdem sentido com as novas posições: recria o padrão (dois pontos no espaço entre linhas)
+        for (const edge of graph.getEdges()) {
+          const sourceId = edge.getSourceCellId();
+          const targetId = edge.getTargetCellId();
+          if (!sourceId?.startsWith("task:") || !targetId?.startsWith("task:") || edge.getVertices().length) continue;
+          const vertices = rowGapVertices(graph.getCellById(sourceId)?.getBBox(), graph.getCellById(targetId)?.getBBox());
+          if (vertices) edge.setVertices(vertices);
+        }
         persistEdges();
         if (fitView) fitToContent();
         persistPositions();
@@ -656,6 +717,12 @@ export function createFlowchart(container, callbacks) {
         items.forEach(({ node }, row) => node.position(40 + column * columnWidth, 40 + row * rowHeight));
       }
       isOrganizing = false;
+      for (const edge of graph.getEdges()) {
+        const sourceId = edge.getSourceCellId();
+        const targetId = edge.getTargetCellId();
+        if (!sourceId?.startsWith("task:") || !targetId?.startsWith("task:")) continue;
+        edge.setVertices(rowGapVertices(graph.getCellById(sourceId)?.getBBox(), graph.getCellById(targetId)?.getBBox()) || []);
+      }
       persistPositions();
       if (fitView) fitToContent();
     },
