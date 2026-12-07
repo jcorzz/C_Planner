@@ -115,6 +115,11 @@ function corridorRoute(sourceBox, targetBox, obstacles, bands) {
     lanes.add(band.y + band.height - 14);
   }
   const everything = [sourceBox, targetBox, ...obstacles];
+  // Contornos rentes: logo acima/abaixo de cada card, escolhendo o de menor desvio
+  for (const box of everything) {
+    lanes.add(box.y - CORRIDOR_PAD);
+    lanes.add(box.y + box.height + CORRIDOR_PAD);
+  }
   lanes.add(Math.min(...everything.map((box) => box.y)) - CORRIDOR_PAD);
   lanes.add(Math.max(...everything.map((box) => box.y + box.height)) + CORRIDOR_PAD);
   let best = null;
