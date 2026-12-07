@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.3.1",
+		"date": "2026-12-07",
+		"changes": [
+			"Fluxograma: as setas agora seguem os corredores do layout (vãos entre colunas e entre linhas) e nunca atravessam cards que não são origem ou destino; quando não há vão livre, contornam rente ao card.",
+			"Fluxograma: setas que dividem o mesmo corredor ganham pequeno deslocamento, e podem sair e chegar por qualquer lado do card.",
+			"Fluxograma: Organizar preserva os pontos de quebra criados à mão (recalculando só o trajeto que passar a cruzar um card). Novo item “Restaurar trajeto automático” no menu da linha."
+		]
+	},	{
 		"version": "0.3.0",
 		"date": "2026-12-03",
 		"changes": [
