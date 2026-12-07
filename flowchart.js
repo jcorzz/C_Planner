@@ -4,16 +4,137 @@ import dagre from "dagre";
 const NODE_WIDTH = 228;
 const NODE_HEIGHT = 118;
 const BLOCK_HEIGHT = 88;
-// Padding menor e passo de grade fino para o roteador achar caminhos entre cards próximos (sem cair no fallback que atravessa cards)
-const EDGE_ROUTER_ARGS = { padding: 8, step: 5, maxLoopCount: 10000 };
 const TASK_STATUSES = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
-function rowGapVertices(sourceBox, targetBox) {
-  if (!sourceBox || !targetBox || Math.abs(sourceBox.getCenter().x - targetBox.getCenter().x) <= 20) return null;
-  const below = targetBox.y > sourceBox.y + sourceBox.height + 10;
-  const above = targetBox.y + targetBox.height + 10 < sourceBox.y;
-  if (!below && !above) return null;
-  const y = below ? (sourceBox.y + sourceBox.height + targetBox.y) / 2 : (targetBox.y + targetBox.height + sourceBox.y) / 2;
-  return [{ x: sourceBox.getCenter().x, y }, { x: targetBox.getCenter().x, y }];
+const CORRIDOR_PAD = 16;
+const CORRIDOR_STEP = 6;
+const AUTO_ROUTER = { name: "corridor" };
+const MANUAL_ROUTER = { name: "orth", args: { padding: 8 } };
+
+const boxOf = (box) => ({ x: box.x, y: box.y, width: box.width, height: box.height });
+const centerOf = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+
+// Interseção de um segmento (Liang–Barsky) com um retângulo expandido por `pad`
+function segmentHitsBox(a, b, box, pad) {
+  const left = box.x - pad;
+  const right = box.x + box.width + pad;
+  const top = box.y - pad;
+  const bottom = box.y + box.height + pad;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [[-dx, a.x - left], [dx, right - a.x], [-dy, a.y - top], [dy, bottom - a.y]]) {
+    if (p === 0) {
+      if (q <= 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      t0 = Math.max(t0, t);
+    } else {
+      if (t < t0) return false;
+      t1 = Math.min(t1, t);
+    }
+  }
+  return t1 - t0 > 1e-6;
+}
+
+function pathHitsObstacle(points, obstacles, pad = 4) {
+  for (let index = 0; index < points.length - 1; index += 1) {
+    for (const box of obstacles) if (segmentHitsBox(points[index], points[index + 1], box, pad)) return true;
+  }
+  return false;
+}
+
+function pathLength(points) {
+  return points.slice(1).reduce((total, point, index) => total + Math.abs(point.x - points[index].x) + Math.abs(point.y - points[index].y), 0);
+}
+
+function dedupePoints(points) {
+  return points.filter((point, index) => index === 0 || Math.abs(point.x - points[index - 1].x) > 0.5 || Math.abs(point.y - points[index - 1].y) > 0.5);
+}
+
+// Roteia só pelos corredores do layout (vãos entre colunas, entre linhas e margem da faixa); cards que não são origem/destino são obstáculos rígidos
+function corridorRoute(sourceBox, targetBox, obstacles, bands) {
+  const sc = centerOf(sourceBox);
+  const tc = centerOf(targetBox);
+  const clear = (points) => !pathHitsObstacle(points, obstacles);
+  const overlapsX = sourceBox.x < targetBox.x + targetBox.width && targetBox.x < sourceBox.x + sourceBox.width;
+
+  if (overlapsX) {
+    const down = tc.y > sc.y;
+    const sy = down ? sourceBox.y + sourceBox.height : sourceBox.y;
+    const ty = down ? targetBox.y : targetBox.y + targetBox.height;
+    if ((ty - sy) * (down ? 1 : -1) > 0) {
+      if (Math.abs(sc.x - tc.x) <= 2) {
+        if (clear([{ x: sc.x, y: sy }, { x: sc.x, y: ty }])) return [];
+      } else {
+        for (const y of [(sy + ty) / 2, ty - (down ? 1 : -1) * CORRIDOR_PAD, sy + (down ? 1 : -1) * CORRIDOR_PAD]) {
+          if (clear([{ x: sc.x, y: sy }, { x: sc.x, y }, { x: tc.x, y }, { x: tc.x, y: ty }])) return [{ x: sc.x, y }, { x: tc.x, y }];
+        }
+      }
+    }
+    const right = Math.max(sourceBox.x + sourceBox.width, targetBox.x + targetBox.width) + CORRIDOR_PAD;
+    const left = Math.min(sourceBox.x, targetBox.x) - CORRIDOR_PAD;
+    const sides = [[right, sourceBox.x + sourceBox.width, targetBox.x + targetBox.width], [left, sourceBox.x, targetBox.x]];
+    let best = null;
+    for (const [x, sx, tx] of sides) {
+      const points = [{ x: sx, y: sc.y }, { x, y: sc.y }, { x, y: tc.y }, { x: tx, y: tc.y }];
+      const length = pathLength(points) + (clear(points) ? 0 : 1e6);
+      if (!best || length < best.length) best = { length, route: [{ x, y: sc.y }, { x, y: tc.y }] };
+    }
+    return best.route;
+  }
+
+  const d = tc.x > sc.x ? 1 : -1;
+  const sx = d > 0 ? sourceBox.x + sourceBox.width : sourceBox.x;
+  const tx = d > 0 ? targetBox.x : targetBox.x + targetBox.width;
+  if (Math.abs(sc.y - tc.y) <= 2 && clear([{ x: sx, y: sc.y }, { x: tx, y: tc.y }])) return [];
+
+  const low = Math.min(sx, tx);
+  const high = Math.max(sx, tx);
+  const preferred = tx - d * CORRIDOR_PAD;
+  const candidates = new Set([preferred, sx + d * CORRIDOR_PAD, (sx + tx) / 2]);
+  for (const box of obstacles) {
+    candidates.add(box.x - CORRIDOR_PAD);
+    candidates.add(box.x + box.width + CORRIDOR_PAD);
+  }
+  const gaps = [...candidates].filter((x) => x > low + 4 && x < high - 4).sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred));
+  for (const x of gaps) {
+    if (clear([{ x: sx, y: sc.y }, { x, y: sc.y }, { x, y: tc.y }, { x: tx, y: tc.y }])) return [{ x, y: sc.y }, { x, y: tc.y }];
+  }
+
+  // Sem vão livre: um único contorno pela margem da faixa
+  const ex = sx + d * CORRIDOR_PAD;
+  const nx = tx - d * CORRIDOR_PAD;
+  const relevant = bands.filter((band) => [sc.y, tc.y].some((y) => y >= band.y && y <= band.y + band.height));
+  const lanes = new Set();
+  for (const band of relevant) {
+    lanes.add(band.y + 14);
+    lanes.add(band.y + band.height - 14);
+  }
+  const everything = [sourceBox, targetBox, ...obstacles];
+  lanes.add(Math.min(...everything.map((box) => box.y)) - CORRIDOR_PAD);
+  lanes.add(Math.max(...everything.map((box) => box.y + box.height)) + CORRIDOR_PAD);
+  let best = null;
+  for (const y of lanes) {
+    const points = [{ x: sx, y: sc.y }, { x: ex, y: sc.y }, { x: ex, y }, { x: nx, y }, { x: nx, y: tc.y }, { x: tx, y: tc.y }];
+    const length = pathLength(points) + (clear(points) ? 0 : 1e6);
+    if (!best || length < best.length) best = { length, route: [{ x: ex, y: sc.y }, { x: ex, y }, { x: nx, y }, { x: nx, y: tc.y }] };
+  }
+  return best.route;
+}
+
+function routeSegments(route) {
+  const segments = [];
+  for (let index = 0; index < route.length - 1; index += 1) {
+    const a = route[index];
+    const b = route[index + 1];
+    if (Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) > 1) segments.push({ index, vertical: true, coord: a.x, low: Math.min(a.y, b.y), high: Math.max(a.y, b.y) });
+    else if (Math.abs(a.y - b.y) <= 0.5 && Math.abs(a.x - b.x) > 1) segments.push({ index, vertical: false, coord: a.y, low: Math.min(a.x, b.x), high: Math.max(a.x, b.x) });
+  }
+  return segments;
 }
 
 const titleMeasureContext = document.createElement("canvas").getContext("2d");
@@ -152,6 +273,131 @@ export function createFlowchart(container, callbacks) {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !statusMenu.classList.contains("hidden")) closeStatusMenu();
   });
+  const routeCache = new Map();
+  let routeRevision = 0;
+  let programmaticVertices = 0;
+  const isCard = (node) => ["task", "deliverable", "project"].includes(node.getData()?.type);
+
+  function baseRoute(edge) {
+    if (routeCache.has(edge.id)) return routeCache.get(edge.id);
+    const source = graph.getCellById(edge.getSourceCellId());
+    const target = graph.getCellById(edge.getTargetCellId());
+    let route = [];
+    if (source?.isNode() && target?.isNode()) {
+      const obstacles = graph.getNodes().filter((node) => isCard(node) && node.id !== source.id && node.id !== target.id).map((node) => boxOf(node.getBBox()));
+      const bands = graph.getNodes().filter((node) => node.getData()?.type === "phase").map((node) => boxOf(node.getBBox()));
+      route = corridorRoute(boxOf(source.getBBox()), boxOf(target.getBBox()), obstacles, bands);
+    }
+    routeCache.set(edge.id, route);
+    return route;
+  }
+
+  // Setas que dividem o mesmo corredor ganham pequenos deslocamentos para não parecerem uma só linha
+  function offsetRoute(edge, base) {
+    const mine = routeSegments(base);
+    if (!mine.length) return base;
+    const others = graph.getEdges()
+      .filter((other) => other.id !== edge.id && !other.getVertices().length && graph.getCellById(other.getSourceCellId())?.isNode() && graph.getCellById(other.getTargetCellId())?.isNode())
+      .map((other) => ({ id: other.id, segments: routeSegments(baseRoute(other)) }));
+    const route = base.map((point) => ({ ...point }));
+    for (const segment of mine) {
+      const group = [edge.id];
+      for (const other of others) {
+        if (other.segments.some((item) => item.vertical === segment.vertical && Math.abs(item.coord - segment.coord) <= 1 && Math.min(item.high, segment.high) - Math.max(item.low, segment.low) > 1)) group.push(other.id);
+      }
+      if (group.length < 2) continue;
+      group.sort();
+      const step = Math.min(CORRIDOR_STEP, 24 / (group.length - 1));
+      const offset = (group.indexOf(edge.id) - (group.length - 1) / 2) * step;
+      for (const index of [segment.index, segment.index + 1]) {
+        if (segment.vertical) route[index].x += offset;
+        else route[index].y += offset;
+      }
+    }
+    return route;
+  }
+
+  Graph.registerRouter("corridor", (vertices, args, edgeView) => {
+    if (vertices.length) return vertices;
+    return dedupePoints(offsetRoute(edgeView.cell, baseRoute(edgeView.cell)));
+  }, true);
+
+  function rerouteAll() {
+    routeCache.clear();
+    routeRevision += 1;
+    for (const edge of graph.getEdges()) {
+      if (!edge.getVertices().length) edge.prop("router", { ...AUTO_ROUTER, args: { revision: routeRevision } });
+    }
+  }
+
+  function withProgrammaticVertices(run) {
+    programmaticVertices += 1;
+    try { run(); } finally { programmaticVertices -= 1; }
+  }
+
+  // Ponto de quebra criado/arrastado pela pessoa vira trajeto manual (orth); sem pontos, volta ao roteador
+  function syncEdgeRouting(edge) {
+    if (edge.getSourceCellId()?.startsWith("project:")) return;
+    const manual = edge.getVertices().length > 0;
+    if (Boolean(edge.getData()?.manual) !== manual) edge.setData({ ...edge.getData(), manual });
+    if ((edge.getRouter()?.name || edge.getRouter()) !== (manual ? MANUAL_ROUTER.name : AUTO_ROUTER.name)) edge.prop("router", manual ? MANUAL_ROUTER : AUTO_ROUTER);
+    routeCache.clear();
+  }
+
+  function resetEdgeToAuto(edge) {
+    withProgrammaticVertices(() => edge.setVertices([]));
+    edge.setData({ ...edge.getData(), manual: false });
+    edge.prop("router", AUTO_ROUTER);
+    rerouteAll();
+    persistEdges();
+  }
+
+  const edgeKey = (edge) => `${edge.getSourceCellId()}>${edge.getTargetCellId()}>${edge.getData()?.relation || ""}`;
+
+  function snapshotManualEdges() {
+    const snapshot = new Map();
+    for (const edge of graph.getEdges()) {
+      const vertices = edge.getVertices();
+      if (!edge.getData()?.manual || !vertices.length) continue;
+      const source = graph.getCellById(edge.getSourceCellId());
+      const target = graph.getCellById(edge.getTargetCellId());
+      if (!source?.isNode() || !target?.isNode()) continue;
+      snapshot.set(edgeKey(edge), { vertices: vertices.map(({ x, y }) => ({ x, y })), source: source.getPosition(), target: target.getPosition() });
+    }
+    return snapshot;
+  }
+
+  function routeCrossesCard(edge) {
+    const view = graph.findViewByCell(edge);
+    if (!view) return false;
+    const points = [view.sourcePoint, ...(view.routePoints || []), view.targetPoint].filter(Boolean);
+    const obstacles = graph.getNodes().filter((node) => isCard(node) && node.id !== edge.getSourceCellId() && node.id !== edge.getTargetCellId()).map((node) => node.getBBox());
+    return pathHitsObstacle(points, obstacles, 0);
+  }
+
+  // Preserva os pontos manuais: acompanham o deslocamento quando origem e destino se moveram juntos; só o trajeto que passar a cruzar um card é recalculado
+  function restoreManualEdges(snapshot) {
+    for (const edge of graph.getEdges()) {
+      const saved = snapshot.get(edgeKey(edge));
+      const source = graph.getCellById(edge.getSourceCellId());
+      const target = graph.getCellById(edge.getTargetCellId());
+      if (!saved || !source?.isNode() || !target?.isNode()) continue;
+      const sourceShift = { x: source.getPosition().x - saved.source.x, y: source.getPosition().y - saved.source.y };
+      const targetShift = { x: target.getPosition().x - saved.target.x, y: target.getPosition().y - saved.target.y };
+      const together = Math.abs(sourceShift.x - targetShift.x) <= 1 && Math.abs(sourceShift.y - targetShift.y) <= 1;
+      const vertices = saved.vertices.map((point) => (together ? { x: point.x + sourceShift.x, y: point.y + sourceShift.y } : point));
+      withProgrammaticVertices(() => edge.setVertices(vertices));
+      edge.setData({ ...edge.getData(), manual: true });
+      edge.prop("router", MANUAL_ROUTER);
+      if (routeCrossesCard(edge)) {
+        withProgrammaticVertices(() => edge.setVertices([]));
+        edge.setData({ ...edge.getData(), manual: false });
+        edge.prop("router", AUTO_ROUTER);
+      }
+    }
+    rerouteAll();
+  }
+
   const graph = new Graph({
     container,
     async: false,
@@ -180,7 +426,7 @@ export function createFlowchart(container, callbacks) {
       // A linha parte do card (não do botão) já durante o arrasto
       sourceAnchor: "nodeCenter",
       connectionPoint: { name: "boundary", args: { selector: "body" } },
-      router: { name: "manhattan", args: EDGE_ROUTER_ARGS },
+      router: AUTO_ROUTER,
       connector: { name: "rounded", args: { radius: 8 } },
       createEdge() {
         return this.createEdge({
@@ -213,7 +459,7 @@ export function createFlowchart(container, callbacks) {
       const target = data.originalTarget || originalCellId(edge.getTargetCellId());
       if (!source || !target) continue;
       const key = `${source}:${target}:${data.relation || ""}`;
-      uniqueEdges.set(key, { source, target, blocking: data.blocking !== false, userCreated: true, relation: data.relation, ...(!source.startsWith("project:") && edge.getVertices().length ? { vertices: edge.getVertices() } : {}) });
+      uniqueEdges.set(key, { source, target, blocking: data.blocking !== false, userCreated: true, relation: data.relation, ...(!source.startsWith("project:") && data.manual && edge.getVertices().length ? { vertices: edge.getVertices(), manual: true } : {}) });
     }
     currentEdges = graph.getEdges().map((edge) => ({
       source: edge.getSourceCellId(),
@@ -476,18 +722,19 @@ export function createFlowchart(container, callbacks) {
         { x: projectTrunkX, y: positions[edge.source].y + NODE_HEIGHT / 2 },
         { x: projectTrunkX, y: positions[edge.target].y + NODE_HEIGHT / 2 },
         { x: positions[edge.target].x - 24, y: positions[edge.target].y + NODE_HEIGHT / 2 },
-      ] : edge.vertices?.length ? edge.vertices : undefined;
+      ] : edge.manual && edge.vertices?.length ? edge.vertices : undefined;
       graph.addEdge({
         zIndex: 1,
         source: { cell: edge.source, port: "out" },
         target: { cell: edge.target, port: "in" },
         vertices,
-        router: { name: "manhattan", args: EDGE_ROUTER_ARGS },
+        router: vertices ? MANUAL_ROUTER : AUTO_ROUTER,
         connector: { name: "rounded", args: { radius: 8 } },
         attrs: { line: edgeLine(edge.blocking !== false), wrap: { strokeWidth: 16 } },
-        data: { blocking: edge.blocking, userCreated: edge.userCreated === true, relation: edge.relation, originalSource: edge.originalSource, originalTarget: edge.originalTarget },
+        data: { blocking: edge.blocking, userCreated: edge.userCreated === true, relation: edge.relation, originalSource: edge.originalSource, originalTarget: edge.originalTarget, manual: Boolean(vertices) && !isProjectTaskEdge },
       });
     }
+    rerouteAll();
     isDrawing = false;
     if (!hasInitializedView && currentNodes.length) {
       graph.zoomToFit({ padding: 40, maxScale: 0.85 });
@@ -518,11 +765,8 @@ export function createFlowchart(container, callbacks) {
     });
     edge.attr("line", edgeLine(Boolean(blocking)));
     edge.setLabels([]);
-    // Em linhas diferentes, sai pelo espaço entre as linhas (ponto de quebra padrão) em vez de cruzar a linha dos cards
-    const sourceBox = graph.getCellById(source)?.getBBox();
-    const targetBox = graph.getCellById(target)?.getBBox();
-    const defaultVertices = rowGapVertices(sourceBox, targetBox);
-    if (defaultVertices) edge.setVertices(defaultVertices);
+    edge.prop("router", AUTO_ROUTER);
+    rerouteAll();
     persistEdges();
   });
 
@@ -573,6 +817,7 @@ export function createFlowchart(container, callbacks) {
     const nearestIndex = edge.getVertices().findIndex((vertex) => Math.hypot(vertex.x - point.x, vertex.y - point.y) <= 14);
     if (nearestIndex >= 0) actions.push(["Remover ponto de quebra", () => edge.removeVertexAt(nearestIndex)]);
     else if (!fromProject) actions.push(["Criar ponto de quebra", () => edge.appendVertex({ x: Math.round(point.x), y: Math.round(point.y) })]);
+    if (!fromProject && edge.getVertices().length) actions.push(["Restaurar trajeto automático", () => resetEdgeToAuto(edge)]);
     if (betweenTasks) actions.push(["Excluir linha", () => graph.removeCell(edge)]);
     if (!actions.length) return;
     statusMenu.replaceChildren(...actions.map(([label, run]) => {
@@ -593,7 +838,13 @@ export function createFlowchart(container, callbacks) {
     if (!edge.getSourceCellId()?.startsWith("project:") && !edge.hasTool("vertices")) edge.addTools({ name: "vertices", args: { addable: false, removable: false, stopPropagation: true } });
   });
   graph.on("edge:mouseleave", ({ edge }) => edge.removeTool("vertices"));
-  graph.on("edge:change:vertices", persistEdges);
+  graph.on("edge:change:vertices", ({ edge }) => {
+    if (isDrawing || programmaticVertices) return;
+    syncEdgeRouting(edge);
+    persistEdges();
+  });
+  graph.on("node:moved", () => { if (!isDrawing) rerouteAll(); });
+  graph.on("node:change:position", () => routeCache.clear());
 
   graph.on("edge:click", ({ edge }) => {
     closeStatusMenu();
@@ -646,7 +897,8 @@ export function createFlowchart(container, callbacks) {
     },
     autoLayout(onlyDeliverableIds = null, fitView = true) {
       if (currentNodes.some((node) => node.type === "phase")) {
-        currentEdges = currentEdges.map(({ vertices, ...edge }) => edge);
+        const manualSnapshot = snapshotManualEdges();
+        currentEdges = currentEdges.map(({ vertices, manual, ...edge }) => edge);
         const positions = onlyDeliverableIds?.length ? this.getPositions() : {};
         if (onlyDeliverableIds?.length) {
           const targets = new Set(onlyDeliverableIds);
@@ -656,14 +908,7 @@ export function createFlowchart(container, callbacks) {
           }
         }
         draw({ nodes: currentNodes, edges: currentEdges, positions });
-        // Os pontos de quebra antigos perdem sentido com as novas posições: recria o padrão (dois pontos no espaço entre linhas)
-        for (const edge of graph.getEdges()) {
-          const sourceId = edge.getSourceCellId();
-          const targetId = edge.getTargetCellId();
-          if (!sourceId?.startsWith("task:") || !targetId?.startsWith("task:") || edge.getVertices().length) continue;
-          const vertices = rowGapVertices(graph.getCellById(sourceId)?.getBBox(), graph.getCellById(targetId)?.getBBox());
-          if (vertices) edge.setVertices(vertices);
-        }
+        restoreManualEdges(manualSnapshot);
         persistEdges();
         if (fitView) fitToContent();
         persistPositions();
@@ -711,18 +956,15 @@ export function createFlowchart(container, callbacks) {
         if (!columns.has(item.column)) columns.set(item.column, []);
         columns.get(item.column).push(item);
       }
+      const manualSnapshot = snapshotManualEdges();
       isOrganizing = true;
       for (const [column, items] of columns) {
         items.sort((first, second) => first.position.y - second.position.y || first.position.x - second.position.x);
         items.forEach(({ node }, row) => node.position(40 + column * columnWidth, 40 + row * rowHeight));
       }
       isOrganizing = false;
-      for (const edge of graph.getEdges()) {
-        const sourceId = edge.getSourceCellId();
-        const targetId = edge.getTargetCellId();
-        if (!sourceId?.startsWith("task:") || !targetId?.startsWith("task:")) continue;
-        edge.setVertices(rowGapVertices(graph.getCellById(sourceId)?.getBBox(), graph.getCellById(targetId)?.getBBox()) || []);
-      }
+      restoreManualEdges(manualSnapshot);
+      persistEdges();
       persistPositions();
       if (fitView) fitToContent();
     },
