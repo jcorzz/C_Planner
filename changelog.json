@@ -1,5 +1,11 @@
 [
 	{
+		"version": "0.4.1",
+		"date": "2026-12-08",
+		"changes": [
+			"Correção no fluxograma: ao cadastrar muitos itens em uma fase, a faixa da fase agora cresce para cobrir todo o conteúdo e as fases seguintes descem junto com seus cards, evitando blocos sobrepostos."
+		]
+	},	{
 		"version": "0.4.0",
 		"date": "2026-12-08",
 		"changes": [

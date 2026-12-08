@@ -631,12 +631,18 @@ export function createFlowchart(container, callbacks) {
     const laneStartX = NODE_WIDTH + 140;
     const bandWidth = Math.max(1100, visibleCanvas.clientWidth / 0.85);
     let laneTop = 50;
+    let shifted = false;
     for (const phaseNode of phaseNodes) {
       const phaseIndex = phaseNode.record.phaseIndex;
       const laneDeliverables = currentNodes.filter((node) => node.type === "deliverable" && node.record.phaseIndex === phaseIndex);
       let pathTop = laneTop + 38;
       let laneHeight = 120;
       let lastColumn = 0;
+      let contentBottom = 0;
+      // Posições salvas são absolutas: acompanham o deslocamento da fase desde o último desenho
+      const storedPhase = data.positions?.[phaseNode.id];
+      const phaseShift = storedPhase ? laneTop - storedPhase.y : 0;
+      if (phaseShift) shifted = true;
       const pathDeliverables = laneDeliverables.length ? laneDeliverables : [null];
       for (const deliverableNode of pathDeliverables) {
         const pathDeliverableId = deliverableNode?.record.id;
@@ -692,13 +698,14 @@ export function createFlowchart(container, callbacks) {
           columnNodes.forEach((node, row) => {
             const fallback = { x: laneStartX + 16 + Math.max(0, rank) * (NODE_WIDTH + 90), y: pathTop + row * (NODE_HEIGHT + 35) };
             const stored = data.positions?.[node.id];
-            positions[node.id] = stored || fallback;
+            positions[node.id] = stored ? { ...stored, y: stored.y + phaseShift } : fallback;
+            contentBottom = Math.max(contentBottom, positions[node.id].y + NODE_HEIGHT);
           });
         }
         pathTop += pathHeight + 10;
         laneHeight += pathHeight + 10;
       }
-      const bandHeight = Math.max(150, laneHeight + 12);
+      const bandHeight = Math.max(150, laneHeight + 12, contentBottom + 40 - laneTop);
       phaseNode.record.bandWidth = Math.max(bandWidth, 40 + lastColumn * (NODE_WIDTH + 90) + NODE_WIDTH + 80);
       phaseNode.record.bandHeight = bandHeight;
       positions[phaseNode.id] = { x: laneStartX - 24, y: laneTop };
@@ -741,6 +748,7 @@ export function createFlowchart(container, callbacks) {
     }
     rerouteAll();
     isDrawing = false;
+    if (shifted) persistPositions();
     if (!hasInitializedView && currentNodes.length) {
       graph.zoomToFit({ padding: 40, maxScale: 0.85 });
       graph.centerContent();
