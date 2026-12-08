@@ -11,6 +11,8 @@ const DELIVERABLES_KEY = "planner.team.deliverables.v1";
 const TEAMS_KEY = "planner.team.teams.v1";
 const GRAPH_EDGES_KEY = "planner.team.graph-edges.v1";
 const GRAPH_POSITIONS_KEY = "planner.team.graph-positions.v1";
+const NOTIFICATION_SETTINGS_KEY = "planner.team.notification-settings.v1";
+const NOTIFICATION_MAX_DAYS = 30;
 const BACKLOG_PHASE = "Backlog";
 const statuses = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
 const priorities = ["Baixa", "Normal", "Alta", "Crítica"];
@@ -22,6 +24,7 @@ let deliverables = loadJson(DELIVERABLES_KEY, []);
 let teams = loadJson(TEAMS_KEY, []);
 let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
+let notificationSettings = normalizeNotificationSettings(loadStoredValue(NOTIFICATION_SETTINGS_KEY, null));
 let currentView = "team";
 const visibleStatuses = new Set(statuses);
 let groupByMode = "none";
@@ -50,6 +53,17 @@ function loadJson(key, fallback) {
   }
 }
 
+function normalizeNotificationSettings(value) {
+  const normalizeKind = (kind) => {
+    const days = Number.parseInt(kind?.daysBefore, 10);
+    return {
+      enabled: typeof kind?.enabled === "boolean" ? kind.enabled : true,
+      daysBefore: Number.isFinite(days) ? Math.min(NOTIFICATION_MAX_DAYS, Math.max(0, days)) : 1,
+    };
+  };
+  return { tasks: normalizeKind(value?.tasks), checklist: normalizeKind(value?.checklist) };
+}
+
 function loadStoredValue(key, fallback) {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "null");
@@ -68,6 +82,7 @@ function saveAll() {
   localStorage.setItem(TEAMS_KEY, JSON.stringify(teams));
   localStorage.setItem(GRAPH_EDGES_KEY, JSON.stringify(graphEdges));
   localStorage.setItem(GRAPH_POSITIONS_KEY, JSON.stringify(graphPositions));
+  localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
 }
 
 function deriveProjectsFromTasks(sourceTasks = tasks) {
@@ -437,12 +452,23 @@ function getNotifications() {
   const open = tasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
   const items = [];
   for (const task of open) {
-    if (task.end && dateDistance(task.end) >= 0 && dateDistance(task.end) <= 1) items.push({ task, date: task.end, title: task.name, kind: "Atividade" });
+    // Mostra o que vence dentro da antecedência configurada e o que já venceu e segue em aberto.
+    if (notificationSettings.tasks.enabled && task.end && dateDistance(task.end) <= notificationSettings.tasks.daysBefore) items.push({ task, date: task.end, title: task.name, kind: "Atividade" });
+    if (!notificationSettings.checklist.enabled) continue;
     for (const item of task.checklist || []) {
-      if (item.due && !item.done && dateDistance(item.due) >= 0 && dateDistance(item.due) <= 1) items.push({ task, date: item.due, title: item.text, kind: "Checklist" });
+      if (item.due && !item.done && dateDistance(item.due) <= notificationSettings.checklist.daysBefore) items.push({ task, date: item.due, title: item.text, kind: "Checklist" });
     }
   }
   return items.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function notificationDueLabel(date) {
+  const distance = dateDistance(date);
+  if (distance === 0) return "Vence hoje";
+  if (distance === 1) return "Vence amanhã";
+  if (distance > 1) return `Vence em ${distance} dias`;
+  if (distance === -1) return "Venceu ontem";
+  return `Venceu há ${-distance} dias`;
 }
 
 function renderMetrics() {
@@ -691,9 +717,12 @@ function renderSecondary(view) {
     target.querySelectorAll("[data-edit-person]").forEach((button) => button.addEventListener("click", () => openPersonDialog(button.dataset.editPerson)));
   } else if (view === "notifications") {
     const upcoming = getNotifications();
-    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map(({ task, date, title, kind }) => `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${kind === "Checklist" ? `Checklist da atividade “${escapeHtml(task.name)}” · ` : ""}${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill status-blocked">${dateDistance(date) === 0 ? "Vence hoje" : "Vence amanhã"}</span></div>`).join("") : '<div class="secondary-empty">Nenhum lembrete próximo no momento.</div>'}</div>`;
+    const notificationsOff = !notificationSettings.tasks.enabled && !notificationSettings.checklist.enabled;
+    const emptyMessage = notificationsOff ? "As notificações estão desligadas. Ative-as em Configurações e backup." : "Nenhum lembrete próximo no momento.";
+    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map(({ task, date, title, kind }) => `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${kind === "Checklist" ? `Checklist da atividade “${escapeHtml(task.name)}” · ` : ""}${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill ${dateDistance(date) < 0 ? "status-overdue" : "status-blocked"}">${notificationDueLabel(date)}</span></div>`).join("") : `<div class="secondary-empty">${emptyMessage}</div>`}</div>`;
   } else if (view === "settings") {
     target.innerHTML = `<div class="secondary-list"><div class="secondary-row"><div><strong>Backup dos dados</strong><small>Atividades, times e feriados cadastrados neste navegador.</small></div><span>${tasks.length} atividades</span></div><div class="secondary-row"><div><strong>Feriados importados</strong><small>Datas carregadas de arquivos de calendário .ics.</small></div><span>${holidays.length} datas</span></div></div><div class="settings-actions"><button class="button button-primary" id="settings-export">⇧ Exportar backup</button><button class="button button-secondary" id="settings-import">⇩ Importar backup</button><button class="button button-secondary" id="settings-ics">＋ Importar calendário .ics</button><button class="button button-secondary" id="settings-update">⟳ Buscar atualizações</button></div>`;
+    renderNotificationSettings(target);
     renderTeamSettings(target);
     target.querySelector("#settings-export").addEventListener("click", exportBackup);
     target.querySelector("#settings-import").addEventListener("click", () => document.querySelector("#backup-file").click());
@@ -703,6 +732,34 @@ function renderSecondary(view) {
       else showToast("A busca de atualizações só funciona no aplicativo instalado.");
     });
   }
+}
+
+function renderNotificationSettings(target) {
+  const section = document.createElement("section");
+  section.className = "team-settings notification-settings";
+  const row = (key, label) => {
+    const config = notificationSettings[key];
+    return `<div class="notification-setting-row"><label class="team-checkbox"><input type="checkbox" data-notify-enabled="${key}" ${config.enabled ? "checked" : ""} /> ${label}</label><label class="notification-days">Avisar <input type="number" min="0" max="${NOTIFICATION_MAX_DAYS}" step="1" data-notify-days="${key}" value="${config.daysBefore}" ${config.enabled ? "" : "disabled"} aria-label="Dias de antecedência para ${label.toLocaleLowerCase("pt-BR")}" /> dias antes do vencimento</label></div>`;
+  };
+  section.innerHTML = `<div class="team-settings-heading"><div><h2>Notificações</h2><p>Escolha o que entra no contador de notificações e com quantos dias de antecedência (0 = só no dia do vencimento). Itens vencidos continuam aparecendo até serem concluídos.</p></div></div><div class="notification-setting-list">${row("tasks", "Atividades")}${row("checklist", "Itens do checklist")}</div>`;
+  target.querySelector(".settings-actions").before(section);
+  const applyChange = () => {
+    saveAll();
+    renderMetrics();
+  };
+  section.querySelectorAll("[data-notify-enabled]").forEach((input) => input.addEventListener("change", () => {
+    const key = input.dataset.notifyEnabled;
+    notificationSettings = { ...notificationSettings, [key]: { ...notificationSettings[key], enabled: input.checked } };
+    section.querySelector(`[data-notify-days="${key}"]`).disabled = !input.checked;
+    applyChange();
+  }));
+  section.querySelectorAll("[data-notify-days]").forEach((input) => input.addEventListener("change", () => {
+    const key = input.dataset.notifyDays;
+    const normalized = normalizeNotificationSettings({ ...notificationSettings, [key]: { ...notificationSettings[key], daysBefore: input.value } });
+    notificationSettings = { ...notificationSettings, [key]: normalized[key] };
+    input.value = String(notificationSettings[key].daysBefore);
+    applyChange();
+  }));
 }
 
 function renderTeamSettings(target) {
@@ -1914,7 +1971,7 @@ function splitList(value) {
 }
 
 function exportBackup() {
-  const backup = { format: "plano-de-projetos-backup", version: 6, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, };
+  const backup = { format: "plano-de-projetos-backup", version: 7, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, notificationSettings, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   downloadBlob(blob, `plano-projetos-backup-${new Date().toISOString().slice(0, 10)}.json`);
   showToast("Backup exportado.");
@@ -1941,6 +1998,7 @@ async function importBackup(file) {
     teams = Array.isArray(backup.teams) ? backup.teams : [];
     graphEdges = Array.isArray(backup.graphEdges) ? backup.graphEdges : [];
     graphPositions = backup.graphPositions && typeof backup.graphPositions === "object" ? backup.graphPositions : {};
+    notificationSettings = normalizeNotificationSettings(backup.notificationSettings);
     migrateTaskExecution();
     migrateDeliverables();
     migrateProjectPhases();

@@ -266,3 +266,11 @@
 .history-action.done{background:#dff0e2;color:#2f6b3c}
 .history-action.reopened{background:#fdeccf;color:#8a5a12}
 .history-row small{flex-basis:100%;color:#6e8175}
+.notification-setting-list { display: grid; gap: 8px; max-width: 720px; margin-top: 12px; }
+.notification-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.notification-setting-row .team-checkbox { min-width: 180px; }
+.notification-days { display: inline-flex; align-items: center; gap: 6px; color: #536158; font-size: 11px; }
+.notification-days input { width: 58px; min-height: 30px; padding: 5px 7px; border: 1px solid #dfe6df; border-radius: 5px; outline: 0; color: #334138; background: #fff; font-size: 11px; }
+.notification-days input:focus { border-color: #69a982; box-shadow: 0 0 0 2px #e5f3e9; }
+.notification-days input:disabled { color: #a3aca6; background: #f4f6f3; }
+.status-overdue { color: #b3382c; background: #fbeceb; }
