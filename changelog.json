@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.4.0",
+		"date": "2026-12-08",
+		"changes": [
+			"Cadastro de projeto: nova aba Backlog para cadastrar itens ainda sem fase. Para atribuir um item a uma fase, basta escolher a fase no seletor; ele passa para a aba Entregáveis. Os entregáveis que já estavam no Backlog foram preservados.",
+			"Mover entregável de uma fase para o Backlog, ou entre fases do fluxograma, exige justificativa; mover do Backlog para uma fase não exige.",
+			"Correção: caixas de digitação que deixavam de aceitar texto após excluir ou confirmar algo. As confirmações e o renomear time agora usam as janelas do C_Planner."
+		]
+	},	{
 		"version": "0.3.1",
 		"date": "2026-12-07",
 		"changes": [

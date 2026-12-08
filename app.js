@@ -564,12 +564,12 @@ function renderTable() {
   elements.rows.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteTask(button.dataset.delete)));
 }
 
-function deleteTask(taskId) {
+async function deleteTask(taskId) {
   const task = tasks.find((item) => item.id === taskId);
   if (!task) return;
   const shared = (task.projectLinks || []).length || (task.sharedDeliverableIds || []).length;
   const scope = shared ? "Ela está compartilhada entre planos." : ""; 
-  if (!confirm(`Excluir a atividade “${task.name}”? ${scope} Esta ação não pode ser desfeita.`)) return;
+  if (!await askConfirm("Excluir atividade", `Excluir a atividade “${task.name}”? ${scope} Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" })) return;
   tasks = tasks.filter((item) => item.id !== taskId);
   graphEdges = graphEdges.filter((edge) => edge.source !== `task:${taskId}` && edge.target !== `task:${taskId}`);
   for (const positionId of Object.keys(graphPositions)) {
@@ -582,7 +582,7 @@ function deleteTask(taskId) {
   showToast("Atividade excluída.");
 }
 
-function deleteProject(projectId) {
+async function deleteProject(projectId) {
   const project = projects.find((item) => item.id === projectId);
   if (!project) return;
   const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === projectId).map((item) => item.id));
@@ -591,7 +591,7 @@ function deleteProject(projectId) {
     && !(task.projectLinks || []).some((id) => id !== projectId && projects.some((item) => item.id === id)));
   const taskIdsToTransfer = new Set(associatedTasks.filter((task) => !tasksToDelete.includes(task)).map((task) => task.id));
   const tasksToTransfer = associatedTasks.length - tasksToDelete.length;
-  const confirmed = confirm(`Excluir o projeto “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}. Esta ação não pode ser desfeita.`);
+  const confirmed = await askConfirm("Excluir projeto", `Excluir o projeto “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" });
   if (!confirmed) return;
 
   const deletedTaskIds = new Set(tasksToDelete.map((task) => task.id));
@@ -639,10 +639,10 @@ function deleteProject(projectId) {
   showToast(`Projeto excluído. ${tasksToTransfer ? `${tasksToTransfer} atividades compartilhadas foram mantidas.` : ""}`);
 }
 
-function deleteDeliverable(deliverableId) {
+async function deleteDeliverable(deliverableId) {
   const deliverable = deliverables.find((item) => item.id === deliverableId);
   if (!deliverable) return;
-  if (!confirm(`Remover “${deliverable.name}” do fluxograma? O entregável continuará cadastrado no projeto.`)) return;
+  if (!await askConfirm("Remover do fluxograma", `Remover “${deliverable.name}” do fluxograma? O entregável continuará cadastrado no projeto.`, { confirmLabel: "Remover", cancelLabel: "Cancelar" })) return;
   deliverables = deliverables.map((item) => item.id === deliverableId ? { ...item, hiddenFromFlowchart: true } : item);
   saveAll();
   renderFlowchart();
@@ -727,10 +727,10 @@ function renderTeamSettings(target) {
     renderTable();
     showToast("Time externo cadastrado.");
   });
-  section.querySelectorAll("[data-rename-team]").forEach((button) => button.addEventListener("click", () => {
+  section.querySelectorAll("  [data-rename-team]").forEach((button) => button.addEventListener("click", async () => {
     const team = teams.find((item) => item.id === button.dataset.renameTeam);
     if (!team) return;
-    const name = window.prompt("Novo nome do time", team.name)?.trim();
+      const name = (await askText("Renomear time", "Novo nome do time", team.name))?.trim();
     if (!name || name === team.name) return;
     if (teams.some((item) => item.id !== team.id && item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
       showToast("Já existe um time com esse nome.");
@@ -742,14 +742,14 @@ function renderTeamSettings(target) {
     renderTable();
     showToast("Time renomeado.");
   }));
-  section.querySelectorAll("[data-delete-team]").forEach((button) => button.addEventListener("click", () => {
+  section.querySelectorAll("[data-delete-team]").forEach((button) => button.addEventListener("click", async () => {
     const team = teams.find((item) => item.id === button.dataset.deleteTeam);
     if (!team) return;
     if (tasks.some((task) => (task.teamIds || []).includes(team.id))) {
       showToast("Remova esse time das atividades antes de excluí-lo.");
       return;
     }
-    if (!confirm(`Remover o time “${team.name}” do cadastro?`)) return;
+    if (!await askConfirm("Remover time", `Remover o time “${team.name}” do cadastro?`, { confirmLabel: "Remover", cancelLabel: "Cancelar" })) return;
     teams = teams.filter((item) => item.id !== team.id);
     saveAll();
     renderSecondary("settings");
@@ -1348,7 +1348,7 @@ function updateProjectCompletionUi() {
     row.classList.toggle("is-completed", Boolean(date));
     row.classList.toggle("is-frozen", select?.value === "Congelada");
   });
-  document.querySelectorAll("#project-deliverable-rows .deliverable-row").forEach((row) => {
+  document.querySelectorAll(PROJECT_DELIVERABLE_ROWS).forEach((row) => {
     const deliverable = deliverables.find((item) => item.id === row.dataset.deliverableId);
     const done = deliverable ? isDeliverableCompleted(deliverable) : false;
     const date = deliverable?.completedAt || project?.completedPhases?.[deliverable?.phase];
@@ -1359,6 +1359,8 @@ function updateProjectCompletionUi() {
     row.classList.toggle("is-completed", done);
   });
 }
+
+const PROJECT_DELIVERABLE_ROWS = "#project-deliverable-rows .deliverable-row, #project-backlog-rows .deliverable-row";
 
 let pendingPhaseAudit = [];
 const pendingDeliverableAudit = new Map();
@@ -1530,6 +1532,19 @@ function refreshDeliverablePhaseOptions(phases = [...document.querySelectorAll("
     select.innerHTML = orderedPhases.map((phase) => `<option value="${escapeHtml(phase)}">${escapeHtml(phase)}</option>`).join("");
     select.value = selected;
   });
+  syncDeliverableRowLists();
+}
+
+function syncDeliverableRowLists() {
+  const deliverableList = document.querySelector("#project-deliverable-rows");
+  const backlogList = document.querySelector("#project-backlog-rows");
+  document.querySelectorAll(PROJECT_DELIVERABLE_ROWS).forEach((row) => {
+    const isBacklog = row.querySelector("[data-deliverable-phase]").value === BACKLOG_PHASE;
+    const target = isBacklog ? backlogList : deliverableList;
+    if (row.parentElement !== target) target.append(row);
+    row.classList.toggle("backlog-row", isBacklog);
+  });
+  updateDeliverableEditorEmpty();
 }
 
 function wirePhaseMenu(menu) {
@@ -1546,7 +1561,7 @@ function wirePhaseMenu(menu) {
 let draggedDeliverableRow = null;
 
 function wireDeliverableReorder(row) {
-  const list = document.querySelector("#project-deliverable-rows");
+  const list = { get children() { return row.parentElement?.children || []; }, querySelectorAll: (selector) => row.parentElement?.querySelectorAll(selector) || [] };
   row.addEventListener("dragstart", (event) => {
     if (event.target !== row) return;
     draggedDeliverableRow = row;
@@ -1566,7 +1581,7 @@ function wireDeliverableReorder(row) {
     row.classList.remove("drag-over");
     const dragged = draggedDeliverableRow;
     draggedDeliverableRow = null;
-    if (!dragged || dragged === row) return;
+    if (!dragged || dragged === row || dragged.parentElement !== row.parentElement) return;
     const rows = [...list.children];
     if (rows.indexOf(dragged) < rows.indexOf(row)) row.after(dragged);
     else row.before(dragged);
@@ -1588,8 +1603,8 @@ function appendProjectDeliverableRow(deliverable = {}, phases = [...document.que
   row.dataset.deliverableId = deliverable.id || "";
   row.innerHTML = `<button class="phase-grip" type="button" data-deliverable-grip aria-label="Reordenar entregável (arraste ou use as setas ↑ ↓)" title="Arraste para reordenar">⠿</button><div class="phase-main"><input class="deliverable-name-input" data-deliverable-name maxlength="100" aria-label="Nome do entregável" value="${escapeHtml(deliverable.name || "")}" placeholder="Nome do entregável" /><small class="phase-meta"><span class="completion-badge hidden"></span></small></div><select class="phase-status-select deliverable-phase-select" data-deliverable-phase aria-label="Fase do entregável">${phases.map((phase) => `<option value="${escapeHtml(phase)}" ${phase === (deliverable.phase || BACKLOG_PHASE) ? "selected" : ""}>${escapeHtml(phase)}</option>`).join("")}</select><details class="phase-menu"><summary aria-label="Mais ações do entregável" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" class="completion-toggle hidden">Concluir</button><button type="button" class="danger deliverable-remove">Remover</button></div></details>`;
   wirePhaseMenu(row.querySelector(".phase-menu"));
-  wireDeliverableReorder(row);
   const phaseSelect = row.querySelector("[data-deliverable-phase]");
+  phaseSelect.addEventListener("change", syncDeliverableRowLists);
   const savedDeliverable = deliverables.find((item) => item.id === deliverable.id);
   if (savedDeliverable) {
     let previousPhase = phaseSelect.value;
@@ -1603,8 +1618,9 @@ function appendProjectDeliverableRow(deliverable = {}, phases = [...document.que
         return;
       }
       const name = row.querySelector("[data-deliverable-name]").value.trim() || savedDeliverable.name;
-      const reason = await askPhaseReason(`Mover o entregável “${name}” de “${savedDeliverable.phase}” para “${target}”`);
-      if (!reason) { phaseSelect.value = previousPhase; return; }
+      const needsReason = previousPhase !== BACKLOG_PHASE;
+      const reason = needsReason ? await askPhaseReason(`Mover o entregável “${name}” de “${savedDeliverable.phase}” para “${target}”`) : "";
+      if (needsReason && !reason) { phaseSelect.value = previousPhase; syncDeliverableRowLists(); return; }
       pendingDeliverableAudit.set(savedDeliverable.id, { from: savedDeliverable.phase, to: target, reason });
       previousPhase = target;
     });
@@ -1618,13 +1634,14 @@ function appendProjectDeliverableRow(deliverable = {}, phases = [...document.que
     row.remove();
     updateDeliverableEditorEmpty();
   });
-  document.querySelector("#project-deliverable-rows").append(row);
-  updateDeliverableEditorEmpty();
+  document.querySelector((deliverable.phase || BACKLOG_PHASE) === BACKLOG_PHASE ? "#project-backlog-rows" : "#project-deliverable-rows").append(row);
+  wireDeliverableReorder(row);
+  syncDeliverableRowLists();
 }
 
 function updateDeliverableEditorEmpty() {
-  const hasRows = document.querySelectorAll("#project-deliverable-rows .deliverable-row").length > 0;
-  document.querySelector("#deliverable-editor-empty").classList.toggle("hidden", hasRows);
+  document.querySelector("#deliverable-editor-empty").classList.toggle("hidden", document.querySelectorAll("#project-deliverable-rows .deliverable-row").length > 0);
+  document.querySelector("#backlog-editor-empty").classList.toggle("hidden", document.querySelectorAll("#project-backlog-rows .deliverable-row").length > 0);
 }
 
 function setProjectTab(tab) {
@@ -1658,6 +1675,8 @@ function openProjectDialog(id = "") {
   renderProjectPhaseList([...new Set(phases), BACKLOG_PHASE]);
   document.querySelector("#new-project-deliverable").value = "";
   document.querySelector("#project-deliverable-rows").replaceChildren();
+  document.querySelector("#project-backlog-rows").replaceChildren();
+  document.querySelector("#new-backlog-item").value = "";
   const orderedPhases = [...new Set(phases), BACKLOG_PHASE];
   refreshDeliverablePhaseOptions(orderedPhases);
   projectDeliverables.forEach((deliverable) => appendProjectDeliverableRow(deliverable, orderedPhases));
@@ -1681,7 +1700,7 @@ async function handleProjectSave(event) {
   }
   const phases = [...new Set([...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))];
   phases.push(BACKLOG_PHASE);
-  const deliverableRows = [...document.querySelectorAll("#project-deliverable-rows .deliverable-row")];
+  const deliverableRows = [...document.querySelectorAll(PROJECT_DELIVERABLE_ROWS)];
   const deliverableNames = deliverableRows.map((row) => row.querySelector("[data-deliverable-name]").value.trim()).filter(Boolean);
   if (new Set(deliverableNames.map((value) => value.toLocaleLowerCase("pt-BR"))).size !== deliverableNames.length) {
     showToast("Os nomes dos entregáveis precisam ser únicos neste projeto.");
@@ -1739,7 +1758,9 @@ async function handleProjectSave(event) {
   const newDeliverables = nextDeliverables.filter((item) => !oldDeliverables.some((oldItem) => oldItem.id === item.id));
   const phasesChanged = JSON.stringify(oldProject?.phases || [BACKLOG_PHASE]) !== JSON.stringify(phases);
   const assignmentsChanged = nextDeliverables.some((item) => oldDeliverables.find((oldItem) => oldItem.id === item.id)?.phase !== item.phase);
-  const orderChanged = oldDeliverables.map((item) => item.id).join("\u0000") !== nextDeliverables.filter((item) => oldDeliverables.some((oldItem) => oldItem.id === item.id)).map((item) => item.id).join("\u0000");
+  const keptIds = new Set(oldDeliverables.filter((item) => item.phase !== BACKLOG_PHASE).map((item) => item.id));
+  const orderIds = (items) => items.filter((item) => keptIds.has(item.id) && item.phase !== BACKLOG_PHASE).map((item) => item.id).join("\u0000");
+  const orderChanged = orderIds(oldDeliverables) !== orderIds(nextDeliverables);
   const shouldOrganizeFlow = !oldProject || newDeliverables.length > 0 || phasesChanged || assignmentsChanged;
   const reorderFlow = Boolean(oldProject) && orderChanged && await askConfirm("Reordenar fluxograma?", "A ordem dos entregáveis foi alterada. Deseja reordenar o fluxograma com a nova ordem?", { confirmLabel: "Reordenar", cancelLabel: "Manter ordem atual" });
   if (reorderFlow) {
@@ -1762,7 +1783,7 @@ async function handleProjectSave(event) {
   }
   const movedEntries = nextDeliverables.flatMap((item) => {
     const entry = pendingDeliverableAudit.get(item.id);
-    return entry && entry.to === item.phase ? [{ kind: "Entregável", name: item.name, action: "Fase alterada", note: `${entry.from} → ${entry.to} · Motivo: ${entry.reason}` }] : [];
+    return entry && entry.to === item.phase ? [{ kind: "Entregável", name: item.name, action: "Fase alterada", note: `${entry.from} → ${entry.to}${entry.reason ? ` · Motivo: ${entry.reason}` : ""}` }] : [];
   });
   if (movedEntries.length) logProjectHistory(id, movedEntries);
   pendingDeliverableAudit.clear();
@@ -1818,15 +1839,24 @@ document.querySelector("#new-project-phase").addEventListener("keydown", (event)
   }
 });
 
-document.querySelector("#add-project-deliverable").addEventListener("click", () => {
-  const input = document.querySelector("#new-project-deliverable");
+document.querySelector("#add-project-deliverable").addEventListener("click", () => addProjectItem("#new-project-deliverable", () => document.querySelector("#new-project-deliverable-phase").value));
+document.querySelector("#add-backlog-item").addEventListener("click", () => addProjectItem("#new-backlog-item", () => BACKLOG_PHASE));
+document.querySelector("#new-backlog-item").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    document.querySelector("#add-backlog-item").click();
+  }
+});
+
+function addProjectItem(inputSelector, getPhase) {
+  const input = document.querySelector(inputSelector);
   const name = input.value.trim();
   if (!name) {
     showToast("Informe o nome do entregável.");
     input.focus();
     return;
   }
-  const duplicate = [...document.querySelectorAll("#project-deliverable-rows [data-deliverable-name]")]
+  const duplicate = [...document.querySelectorAll("#project-deliverable-rows [data-deliverable-name], #project-backlog-rows [data-deliverable-name]")]
     .some((item) => item.value.trim().toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
   if (duplicate) {
     showToast("Já existe um entregável com esse nome no projeto.");
@@ -1834,10 +1864,10 @@ document.querySelector("#add-project-deliverable").addEventListener("click", () 
     return;
   }
   const phases = [...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase);
-  appendProjectDeliverableRow({ name, phase: document.querySelector("#new-project-deliverable-phase").value }, phases);
+  appendProjectDeliverableRow({ name, phase: getPhase() }, phases);
   input.value = "";
   input.focus();
-});
+}
 
 document.querySelector("#new-project-deliverable").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
@@ -1902,7 +1932,7 @@ async function importBackup(file) {
   try {
     const backup = JSON.parse(await file.text());
     if (!backup || backup.format !== "plano-de-projetos-backup" || !Array.isArray(backup.tasks) || !Array.isArray(backup.holidays)) throw new Error("Formato inválido");
-    if (!confirm(`O backup contém ${backup.tasks.length} atividades. Substituir os dados locais atuais?`)) return;
+    if (!await askConfirm("Importar backup", `O backup contém ${backup.tasks.length} atividades. Substituir os dados locais atuais?`, { confirmLabel: "Substituir", cancelLabel: "Cancelar" })) return;
     tasks = backup.tasks;
     holidays = backup.holidays;
     projects = Array.isArray(backup.projects) ? backup.projects : deriveProjectsFromTasks(tasks);
@@ -1941,7 +1971,7 @@ async function importIcs(file) {
       showToast(imported.length ? "As datas desse calendário já estão cadastradas." : "Nenhum evento de dia inteiro foi encontrado no arquivo.");
       return;
     }
-    if (!confirm(`Foram encontradas ${fresh.length} datas novas em ${imported.length} eventos. Importar?`)) return;
+    if (!await askConfirm("Importar calendário", `Foram encontradas ${fresh.length} datas novas em ${imported.length} eventos. Importar?`, { confirmLabel: "Importar", cancelLabel: "Cancelar" })) return;
     holidays = [...holidays, ...fresh].sort((a, b) => a.date.localeCompare(b.date));
     saveAll();
     if (currentView === "settings") renderSecondary("settings");

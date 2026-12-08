@@ -191,6 +191,7 @@
           <button class="project-tab active" type="button" role="tab" id="project-tab-info" data-project-tab="info" aria-selected="true" aria-controls="project-panel-info">Informações</button>
           <button class="project-tab" type="button" role="tab" id="project-tab-phases" data-project-tab="phases" aria-selected="false" aria-controls="project-panel-phases" tabindex="-1">Fases</button>
           <button class="project-tab" type="button" role="tab" id="project-tab-deliverables" data-project-tab="deliverables" aria-selected="false" aria-controls="project-panel-deliverables" tabindex="-1">Entregáveis</button>
+          <button class="project-tab" type="button" role="tab" id="project-tab-backlog" data-project-tab="backlog" aria-selected="false" aria-controls="project-panel-backlog" tabindex="-1">Backlog</button>
                     <button class="project-tab" type="button" role="tab" id="project-tab-history" data-project-tab="history" aria-selected="false" aria-controls="project-panel-history" tabindex="-1">Histórico</button>        </div>
         <div class="form-grid project-tab-panel" role="tabpanel" id="project-panel-info" aria-labelledby="project-tab-info">
           <label class="form-field span-two"><span>Nome do projeto <b>*</b></span><input id="project-name" required maxlength="100" placeholder="Nome do projeto" /></label>
@@ -209,6 +210,11 @@
                   <div class="project-planning-heading"><div><strong>Entregáveis do projeto</strong><small>Defina a ordem dos entregáveis arrastando ou usando as setas ↑ ↓.</small></div></div>
           <div class="phase-add-row deliverable-add-row"><input id="new-project-deliverable" maxlength="100" placeholder="Novo entregável" aria-label="Nome do entregável" /><select id="new-project-deliverable-phase" data-deliverable-phase aria-label="Fase do entregável"></select><button class="button button-secondary action-button" type="button" id="add-project-deliverable">＋ Adicionar</button></div>
           <div class="deliverable-editor-scroll"><ol class="project-phase-list project-deliverable-list" id="project-deliverable-rows"></ol><p class="deliverable-editor-empty hidden" id="deliverable-editor-empty">Nenhum entregável cadastrado. Adicione o primeiro acima.</p></div>
+        </div>
+        <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-backlog" aria-labelledby="project-tab-backlog">
+          <div class="project-planning-heading"><div><strong>Backlog do projeto</strong><small>Cadastre itens ainda sem fase. Para atribuir, escolha uma fase no seletor do item: ele passa para a aba Entregáveis.</small></div></div>
+          <div class="phase-add-row"><input id="new-backlog-item" maxlength="100" placeholder="Novo item do backlog" aria-label="Nome do item do backlog" /><button class="button button-secondary action-button" type="button" id="add-backlog-item">＋ Adicionar</button></div>
+          <div class="deliverable-editor-scroll"><ol class="project-phase-list project-deliverable-list" id="project-backlog-rows"></ol><p class="deliverable-editor-empty hidden" id="backlog-editor-empty">Nenhum item no backlog.</p></div>
         </div>
         <div class="project-tab-panel project-planning-editor hidden" role="tabpanel" id="project-panel-history" aria-labelledby="project-tab-history">
           <div class="project-planning-heading"><div><strong>Histórico do projeto</strong><small>Conclusões, reaberturas e alterações de fases e entregáveis, da mais recente para a mais antiga.</small></div></div>
