@@ -21,7 +21,11 @@ npm run package:win
 
 Toda alteração segue este fluxo: alinhar e confirmar o escopo; implementar e validar tecnicamente; gerar a build portátil; testar os critérios de aceite no computador; aguardar aprovação explícita; e somente então preparar a versão e o instalador.
 
-Para gerar ou atualizar a versão portátil de teste:
+Cada alteração em teste fica num branch `teste/<resumo-curto>` no GitHub. Para abri-la, dê duplo clique em `testar.bat` na raiz do clone e escolha o número do branch (ou `0` para a `main` atual). O script busca as atualizações, troca para a versão escolhida, reinstala as dependências só quando o `package-lock.json` muda, fecha a versão de teste aberta, gera a build portátil e abre o app. Também é possível passar o branch direto: `testar.bat teste/<resumo-curto>`.
+
+Requisitos no computador: Git e Node.js no `PATH`, e um clone deste repositório sem alterações locais em arquivos versionados.
+
+Para gerar a versão portátil manualmente, sem o script:
 
 ```powershell
 npm run desktop:test

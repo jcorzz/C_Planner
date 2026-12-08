@@ -36,6 +36,12 @@ Antes de ler ou editar arquivos para a nova tarefa, garanta que o código local 
    if (-not (Test-Path node_modules)) { npm ci }
    ```
 
+4. Crie o branch de teste da tarefa a partir da `main` atualizada:
+   ```powershell
+   git checkout -b teste/<resumo-curto>
+   ```
+   - Use um nome curto, em minúsculas e com hífens (ex.: `teste/vence-hoje`). Ele aparece no menu do `testar.bat` do usuário.
+
 ## 2. Alinhar escopo e implementar a melhoria
 
 1. Alinhe e confirme com o usuário o escopo e os critérios de aceite antes de implementar, caso haja qualquer dúvida funcional.
@@ -55,15 +61,20 @@ Não há testes automatizados no repositório; a validação combina build do Vi
      Remove-Item -Recurse -Force dist
      ```
 
-2. Gere a build portátil de teste (sem alterar versão nem criar instalador):
-   - Peça ao usuário para fechar qualquer janela aberta de `teste-local-atualizado\win-unpacked\C_Planner.exe` antes de executar:
-     ```powershell
-     npm run desktop:test
-     ```
-   - Essa build usa o perfil isolado `%APPDATA%/C_Planner-Teste` (não afeta dados de produção).
-   - Oriente o usuário a testar `teste-local-atualizado\win-unpacked\C_Planner.exe` conforme os critérios de aceite combinados.
+2. Envie o branch de teste ao GitHub (não exige aprovação; só a `main` exige):
+   ```powershell
+   git add <arquivos-alterados>
+   git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
+   git push -u origin teste/<resumo-curto>
+   ```
+   - Adicione explicitamente só os arquivos do projeto alterados; confira `git status` antes.
 
-3. Caso haja ajustes após o teste do usuário, repita as etapas de implementação, `npx vite build` e `npm run desktop:test` até obter **aprovação explícita**.
+3. Peça ao usuário para testar no computador dele:
+   - Dar duplo clique em `testar.bat`, na raiz do clone dele, e escolher `teste/<resumo-curto>` no menu.
+   - O script atualiza o código, reinstala dependências só se o `package-lock.json` mudou, fecha a versão de teste aberta, gera a build portátil (`npm run desktop:test`, perfil isolado `%APPDATA%/C_Planner-Teste`, sem alterar versão) e abre o app.
+   - Entregue o roteiro de teste com os critérios de aceite combinados, em passos numerados.
+
+4. Caso haja ajustes após o teste do usuário, altere o mesmo branch, valide com `npx vite build`, envie de novo (`git push`) e peça para rodar o `testar.bat` outra vez, até obter **aprovação explícita**.
 
 ## 4. Envio para produção (escolher método após aprovação)
 
@@ -74,12 +85,15 @@ Não há testes automatizados no repositório; a validação combina build do Vi
 
 Antes de executar qualquer um dos dois métodos:
 
-1. Verifique novamente se `origin/main` recebeu commits durante o desenvolvimento:
+1. Verifique novamente se `origin/main` recebeu commits durante o desenvolvimento e leve o código testado para a `main`:
    ```powershell
    git fetch origin
-   git status -sb
+   git checkout main
+   git pull --ff-only origin main
+   git merge --ff-only teste/<resumo-curto>
    ```
-   - Se `main` estiver atrás de `origin/main`, sincronize antes de prosseguir.
+   - Se o `merge --ff-only` falhar porque a `main` mudou depois do teste, faça `git rebase origin/main` no branch de teste, valide com `npx vite build`, envie o branch de novo e avise o usuário. Peça um novo teste se a mudança na `main` tocar a mesma área.
+   - A aprovação do usuário é obrigatória antes de qualquer `git push` para a `main` (inclusive a tag do Método 1).
 
 2. Valide o build final e remova `dist/` (e nunca inclua `teste-local-atualizado/`, `release/` ou `node_modules/`):
    ```powershell
@@ -142,7 +156,7 @@ Antes de executar qualquer um dos dois métodos:
 1. **Não** execute `scripts/bump-version.cjs`, **não** altere `package.json`/`package-lock.json`, **não** edite `changelog.json` e **não** crie nem envie tags `v*`.
    - Motivo: `release.yml` só é disparado por tags `v*`, e o aplicativo exibe na tela de Changelog todas as entradas de `changelog.json` com número `v<version>`. As alterações deste commit serão consolidadas no `changelog.json` na próxima liberação pelo Método 1.
 
-2. Faça o commit na `main` com uma mensagem clara e específica descrevendo a melhoria (ela servirá de referência ao montar o changelog da próxima release), incluindo obrigatoriamente o trailer `Co-authored-by`:
+2. Se o código já veio commitado do branch de teste (passo "Antes de executar"), pule este commit e vá ao push. Caso contrário, faça o commit na `main` com uma mensagem clara e específica descrevendo a melhoria (ela servirá de referência ao montar o changelog da próxima release), incluindo obrigatoriamente o trailer `Co-authored-by`:
    ```powershell
    git add <arquivos-alterados>
    git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
@@ -156,3 +170,14 @@ Antes de executar qualquer um dos dois métodos:
 4. **Verificação pós-envio (Método 2):**
    - Confirme com `git status -sb` e `git log -n 2 --oneline` que `main` está sincronizada com `origin/main` e que nenhuma tag nova foi criada.
    - Informe ao usuário o hash do commit enviado e confirme que o código está em `origin/main` sem nova release publicada aos usuários.
+
+---
+
+### Depois de qualquer método
+
+Apague o branch de teste já incorporado à `main` (não exige aprovação):
+```powershell
+git push origin --delete teste/<resumo-curto>
+git branch -d teste/<resumo-curto>
+```
+Assim ele some do menu do `testar.bat` do usuário.
