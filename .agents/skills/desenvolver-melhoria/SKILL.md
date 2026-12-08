@@ -117,7 +117,7 @@ Antes de executar qualquer um dos dois métodos:
 4. Faça o commit na `main` incluindo obrigatoriamente o trailer `Co-authored-by`:
    ```powershell
    git add <arquivos-alterados> package.json package-lock.json changelog.json
-   git commit -m "Release <versão>" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+   git commit -m "Release <versão>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
    ```
 
 5. Envie o commit para o remoto e confirme que está em `origin/main`:
@@ -145,7 +145,7 @@ Antes de executar qualquer um dos dois métodos:
 2. Faça o commit na `main` com uma mensagem clara e específica descrevendo a melhoria (ela servirá de referência ao montar o changelog da próxima release), incluindo obrigatoriamente o trailer `Co-authored-by`:
    ```powershell
    git add <arquivos-alterados>
-   git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+   git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
    ```
 
 3. Envie o commit para o remoto:
