@@ -1,5 +1,11 @@
 [
 	{
+		"version": "0.4.2",
+		"date": "2026-12-08",
+		"changes": [
+			"Correção na tabela de atividades: atividades que vencem no dia atual agora mostram \"Vence hoje\" em vez de \"Vence amanhã\"."
+		]
+	},	{
 		"version": "0.4.1",
 		"date": "2026-12-08",
 		"changes": [

@@ -539,7 +539,7 @@ function renderTable() {
     const taskTeams = getTaskTeamNames(task);
     const taskPhases = [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))];
     const risk = riskFor(task);
-    const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? "Vence amanhã" : "";
+    const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? (dateDistance(task.end) === 0 ? "Vence hoje" : "Vence amanhã") : "";
     const row = document.createElement("tr");
     row.innerHTML = `
       <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
