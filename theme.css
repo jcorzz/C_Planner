@@ -362,3 +362,5 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .closed-projects-toggle.selected { color: #155e70; font-weight: 600; }
 .closed-projects-toggle.selected .toggle-track { background: #17677a; }
 .closed-projects-toggle.selected .toggle-thumb { left: 13px; }
+/* Largura reservada para "Limpar (n)": o contador não desloca a busca e o agrupamento. */
+#clear-filters { min-width: 82px; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
