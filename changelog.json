@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.5.0",
+		"date": "2026-12-09",
+		"changes": [
+			"Tabela do time: nova barra de filtros com \"+ Filtro\" (Projeto, Fase, Responsável, Prioridade, Time, Prazo e Status), filtros rápidos e opção de incluir projetos encerrados; os filtros ficam salvos e a tabela abre só com as atividades em aberto.",
+			"Tabela do time: indicadores do topo acompanham os filtros e filtram a tabela ao clicar; ordenação pelo cabeçalho e busca que ignora acentos.",
+			"Tabela do time: agrupamento por Responsável, Fase, Projeto ou Status, com grupos recolhíveis e soma de horas; rodapé com total de atividades e horas.",
+			"Tabela do time: status, prioridade e pessoas alocadas editáveis direto na linha, e \"Exportar tabela\" gera uma planilha do Excel com as atividades filtradas e os envios aos times externos.",
+			"Times externos: cadastro das formas de envio e registro dos envios da demanda em cada atividade; pessoas e times reunidos em abas na página Pessoas.",
+			"Notificações: antecedência configurável para atividades e checklist, também usada no aviso de prazo da tabela."
+		]
+	},	{
 		"version": "0.4.2",
 		"date": "2026-12-08",
 		"changes": [
