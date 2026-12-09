@@ -83,17 +83,17 @@ Não há testes automatizados no repositório; a validação combina build do Vi
 - **Método 1 — Liberação em produção com atualização da release disponível aos usuários:** incrementa a versão, atualiza `changelog.json`, envia o commit para `origin/main` e envia a tag `v<versão>` para disparar o GitHub Release e o atualizador automático dos usuários.
 - **Método 2 — Subida do código em produção sem liberar nova versão como release para os usuários:** envia o código validado para `origin/main`, **sem** incrementar versão (`package.json`/`package-lock.json`) e **sem** criar ou enviar tag `v<versão>`, mantendo os usuários finais na release atual até uma futura publicação.
 
+**Ordem obrigatória:** prepare tudo no branch `teste/<resumo-curto>` e só leve à `main` local **depois** da aprovação do envio. Assim a `main` local nunca fica com commits não enviados enquanto se aguarda a resposta do usuário.
+
 Antes de executar qualquer um dos dois métodos:
 
-1. Verifique novamente se `origin/main` recebeu commits durante o desenvolvimento e leve o código testado para a `main`:
+1. Sincronize o branch de teste com a `origin/main` mais recente (sem tocar na `main` local):
    ```powershell
    git fetch origin
-   git checkout main
-   git pull --ff-only origin main
-   git merge --ff-only teste/<resumo-curto>
+   git checkout teste/<resumo-curto>
+   git merge-base --is-ancestor origin/main HEAD
    ```
-   - Se o `merge --ff-only` falhar porque a `main` mudou depois do teste, faça `git rebase origin/main` no branch de teste, valide com `npx vite build`, envie o branch de novo e avise o usuário. Peça um novo teste se a mudança na `main` tocar a mesma área.
-   - A aprovação do usuário é obrigatória antes de qualquer `git push` para a `main` (inclusive a tag do Método 1).
+   - Se o último comando falhar porque a `main` mudou depois do teste, faça `git rebase origin/main` no branch de teste, valide com `npx vite build`, envie o branch de novo (`git push --force-with-lease`) e avise o usuário. Peça um novo teste se a mudança na `main` tocar a mesma área.
 
 2. Valide o build final e remova `dist/` (e nunca inclua `teste-local-atualizado/`, `release/` ou `node_modules/`):
    ```powershell
@@ -102,9 +102,25 @@ Antes de executar qualquer um dos dois métodos:
    ```
    - **Atenção:** este repositório pode não possuir `.gitignore`. Nunca execute `git add -A` ou `git add .` sem conferir `git status` antes; adicione explicitamente apenas os arquivos do projeto alterados.
 
+3. Prepare no branch de teste os passos de preparação do método escolhido (no Método 1: versão e `changelog.json`, passos 1 a 4 abaixo) e envie o branch (`git push`), que não exige aprovação.
+
+4. Mostre ao usuário os commits (`git log --oneline origin/main..teste/<resumo-curto>`), os arquivos (`git diff --stat origin/main..teste/<resumo-curto>`), a versão e a tag (se Método 1) e os comandos de envio. Pergunte: "Posso enviar para a main?"
+   - A aprovação do usuário é obrigatória antes de qualquer `git push` para a `main` (inclusive a tag do Método 1).
+
+5. **Somente após o "sim"**, leve o código para a `main` e envie em seguida, no mesmo passo:
+   ```powershell
+   git checkout main
+   git pull --ff-only origin main
+   git merge --ff-only teste/<resumo-curto>
+   git push origin main
+   ```
+   - Se o `merge --ff-only` falhar porque a `main` mudou nesse intervalo, volte ao passo 1 e peça a aprovação de novo.
+
 ---
 
 ### Método 1 — Liberação em produção e atualização da release aos usuários
+
+Os passos 1 a 4 são feitos no branch de teste, **antes** de pedir a aprovação (passo 3 de "Antes de executar"). Os passos 5 em diante, só após o "sim".
 
 1. Confirme com o usuário o tipo de incremento (`a.b.c`, conforme o `README.md`):
    - `patch` (`c`): melhorias ou hotfixes (padrão)
@@ -128,16 +144,14 @@ Antes de executar qualquer um dos dois métodos:
      - `"date"`: data da liberação no formato `YYYY-MM-DD`
      - `"changes"`: lista consolidada em português com todas as melhorias visíveis ao usuário entregues desde a última tag + a melhoria atual (essa lista alimenta tanto a tela Changelog do app quanto as notas do GitHub Release em `release.yml`).
 
-4. Faça o commit na `main` incluindo obrigatoriamente o trailer `Co-authored-by`:
+4. Faça o commit no branch de teste incluindo obrigatoriamente o trailer `Co-authored-by` e envie o branch:
    ```powershell
-   git add <arquivos-alterados> package.json package-lock.json changelog.json
+   git add package.json package-lock.json changelog.json
    git commit -m "Release <versão>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
+   git push
    ```
 
-5. Envie o commit para o remoto e confirme que está em `origin/main`:
-   ```powershell
-   git push origin main
-   ```
+5. Após o "sim", leve à `main` e envie (passo 5 de "Antes de executar") e confirme que o commit está em `origin/main`.
 
 6. **Somente depois** de o commit existir em `origin/main`, crie e envie a tag `v<versão>` (idêntica à versão em `package.json`):
    ```powershell
@@ -156,16 +170,9 @@ Antes de executar qualquer um dos dois métodos:
 1. **Não** execute `scripts/bump-version.cjs`, **não** altere `package.json`/`package-lock.json`, **não** edite `changelog.json` e **não** crie nem envie tags `v*`.
    - Motivo: `release.yml` só é disparado por tags `v*`, e o aplicativo exibe na tela de Changelog todas as entradas de `changelog.json` com número `v<version>`. As alterações deste commit serão consolidadas no `changelog.json` na próxima liberação pelo Método 1.
 
-2. Se o código já veio commitado do branch de teste (passo "Antes de executar"), pule este commit e vá ao push. Caso contrário, faça o commit na `main` com uma mensagem clara e específica descrevendo a melhoria (ela servirá de referência ao montar o changelog da próxima release), incluindo obrigatoriamente o trailer `Co-authored-by`:
-   ```powershell
-   git add <arquivos-alterados>
-   git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
-   ```
+2. Os commits do branch de teste devem ter mensagens claras e específicas descrevendo a melhoria (elas servirão de referência ao montar o changelog da próxima release) e o trailer `Co-authored-by`. Não crie commits diretamente na `main`.
 
-3. Envie o commit para o remoto:
-   ```powershell
-   git push origin main
-   ```
+3. Após o "sim", leve à `main` e envie (passo 5 de "Antes de executar").
 
 4. **Verificação pós-envio (Método 2):**
    - Confirme com `git status -sb` e `git log -n 2 --oneline` que `main` está sincronizada com `origin/main` e que nenhuma tag nova foi criada.
