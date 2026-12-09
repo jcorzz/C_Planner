@@ -188,7 +188,7 @@
 .add-type-dialog { width: min(440px, calc(100vw - 24px)); padding: 22px; }
 .add-type-dialog .section-description { margin: -7px 0 18px; }
 .add-type-dialog .confirm-message { margin: 0 0 18px; color: #4a594e; font-size: 13px; line-height: 1.5; }
-.add-type-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.add-type-options { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
 .add-type-options .button { min-height: 74px; flex-direction: column; gap: 7px; color: #31535b; background: #f7faf9; font-size: 12px; }
 .add-type-options .button[hidden] { display: none; }
 .add-type-options .button:hover { border-color: #9dc2c9; background: #eef6f7; }

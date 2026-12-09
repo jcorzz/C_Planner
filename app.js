@@ -1558,6 +1558,7 @@ function openAddTypeDialog(sourceId, direction, sourcePosition, sourcePhase = ""
   second.innerHTML = isTask ? '<span class="add-type-icon">→</span> Atividade posterior' : '<span class="add-type-icon">◆</span> Entregável';
   second.dataset.action = isTask ? "after" : "deliverable";
   second.hidden = isDeliverable;
+  document.querySelector("#choose-parallel-type").hidden = !isTask;
   document.querySelector("#add-type-dialog").showModal();
 }
 
@@ -1575,7 +1576,7 @@ function chooseNewActivity(relation = "after") {
     document.querySelector("#add-type-dialog").close();
     return showToast(isDeliverableFrozen(inheritedDeliverable) ? "A fase deste entregável está congelada e não aceita novas atividades. Descongele-a para continuar." : "Este entregável está concluído e não aceita novas atividades. Reabra-o para continuar.");
   }
-  const direction = relation === "before" ? "left" : "right";
+  const direction = relation === "before" ? "left" : relation === "parallel" ? "down" : "right";
   const sourcePosition = pendingFlowCreation?.sourcePosition;
   document.querySelector("#add-type-dialog").close();
   pendingFlowCreation = { sourceId, direction, sourcePosition, relation };
@@ -1970,6 +1971,8 @@ function handleTaskSave(event) {
   const sourceId = oldTask ? taskNodeId : pendingFlowCreation?.sourceId || `project:${project.id}`;
   const deliverableNodeId = task.deliverableId ? `deliverable:${task.deliverableId}` : "";
   const before = !oldTask && (sourceId.startsWith("deliverable:") || (sourceId.startsWith("task:") && pendingFlowCreation?.relation === "before"));
+  // Atividade em paralelo: repete as ligações de entrada e saída da atividade de origem
+  const parallel = !oldTask && sourceId.startsWith("task:") && pendingFlowCreation?.relation === "parallel";
   if (!oldTask && sourceId.startsWith("deliverable:") && deliverableNodeId !== sourceId) {
     showToast("Selecione o entregável a partir do qual a atividade foi criada.");
     return;
@@ -1983,7 +1986,7 @@ function handleTaskSave(event) {
   const assignmentChanged = oldTask && oldTask.deliverableId !== task.deliverableId;
   const nextEdges = graphEdges.filter((edge) => !(assignmentChanged && edge.source === taskNodeId
     && (edge.relation === "task-deliverable" || (edge.kind === "task-deliverable" && edge.userCreated !== true))));
-  const needsDeliveryEdge = deliverableNodeId && (!oldTask ? !before && !sourceId.startsWith("deliverable:") : assignmentChanged);
+  const needsDeliveryEdge = deliverableNodeId && (!oldTask ? !before && !parallel && !sourceId.startsWith("deliverable:") : assignmentChanged);
   if (needsDeliveryEdge && hasGraphPath(deliverableNodeId, sourceId, nextEdges)) {
     showToast("Essa associação criaria um ciclo no fluxograma. Escolha outro entregável.");
     return;
@@ -1991,7 +1994,16 @@ function handleTaskSave(event) {
   tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
   logTaskStatusHistory(task, oldTask ? oldTask.status : "");
   graphEdges = nextEdges;
-  if (!oldTask) {
+  if (parallel) {
+    const copiedEdges = graphEdges
+      .filter((edge) => (edge.target === sourceId || edge.source === sourceId) && edge.relation !== "phase-deliverable")
+      .filter((edge) => edge.source !== sourceId || !edge.target.startsWith("deliverable:") || edge.target === deliverableNodeId)
+      .map(({ vertices, manual, ...edge }) => edge.target === sourceId ? { ...edge, target: taskNodeId } : { ...edge, source: taskNodeId });
+    for (const edge of copiedEdges) {
+      if (!graphEdges.some((item) => item.source === edge.source && item.target === edge.target)) graphEdges.push(edge);
+    }
+    graphPositions[taskNodeId] = addPositionFrom(pendingFlowCreation?.sourcePosition || graphPositions[sourceId], "down", sourceId);
+  } else if (!oldTask) {
     if (!before && sourceId.startsWith("task:") && deliverableNodeId) {
       graphEdges = graphEdges.filter((edge) => !(edge.source === sourceId && edge.target === deliverableNodeId && edge.relation === "task-deliverable"));
     }
@@ -2970,6 +2982,7 @@ document.querySelector("#choose-deliverable-type").addEventListener("click", (ev
   if (event.currentTarget.dataset.action === "deliverable") chooseNewDeliverable();
   else chooseNewActivity(event.currentTarget.dataset.action);
 });
+document.querySelector("#choose-parallel-type").addEventListener("click", () => chooseNewActivity("parallel"));
 document.querySelector("#close-add-type").addEventListener("click", () => {
   document.querySelector("#add-type-dialog").close();
   pendingFlowCreation = null;
