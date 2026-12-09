@@ -61,7 +61,17 @@ Não há testes automatizados no repositório; a validação combina build do Vi
      Remove-Item -Recurse -Force dist
      ```
 
-2. Envie o branch de teste ao GitHub (não exige aprovação; só a `main` exige):
+2. Preserve a terminação de linha de cada arquivo (CRLF ou LF, conforme já está no repositório) antes de commitar:
+   ```powershell
+   node scripts/preservar-eol.cjs
+   git diff --stat
+   git diff --stat --ignore-cr-at-eol
+   ```
+   - O script ajusta só os arquivos alterados: linhas existentes mantêm a terminação que tinham, linhas novas recebem a predominante do arquivo, e arquivos novos a predominante dos arquivos do mesmo tipo.
+   - Os dois `git diff --stat` precisam mostrar os mesmos números. Se o primeiro for maior, algum arquivo mudou de terminação: rode o script de novo e confira antes de commitar.
+   - Vale para **todo** commit (inclusive ajustes após o teste e o commit de release). `node scripts/preservar-eol.cjs --check` só verifica, sem alterar.
+
+3. Envie o branch de teste ao GitHub (não exige aprovação; só a `main` exige):
    ```powershell
    git add <arquivos-alterados>
    git commit -m "<resumo claro da melhoria>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
@@ -69,12 +79,12 @@ Não há testes automatizados no repositório; a validação combina build do Vi
    ```
    - Adicione explicitamente só os arquivos do projeto alterados; confira `git status` antes.
 
-3. Peça ao usuário para testar no computador dele:
+4. Peça ao usuário para testar no computador dele:
    - Dar duplo clique em `testar.bat`, na raiz do clone dele, e escolher `teste/<resumo-curto>` no menu.
    - O script atualiza o código, reinstala dependências só se o `package-lock.json` mudou, fecha a versão de teste aberta, gera a build portátil (`npm run desktop:test`, perfil isolado `%APPDATA%/C_Planner-Teste`, sem alterar versão) e abre o app.
    - Entregue o roteiro de teste com os critérios de aceite combinados, em passos numerados.
 
-4. Caso haja ajustes após o teste do usuário, altere o mesmo branch, valide com `npx vite build`, envie de novo (`git push`) e peça para rodar o `testar.bat` outra vez, até obter **aprovação explícita**.
+5. Caso haja ajustes após o teste do usuário, altere o mesmo branch, valide com `npx vite build`, preserve as terminações de linha (passo 2), envie de novo (`git push`) e peça para rodar o `testar.bat` outra vez, até obter **aprovação explícita**.
 
 ## 4. Envio para produção (escolher método após aprovação)
 
@@ -146,6 +156,7 @@ Os passos 1 a 4 são feitos no branch de teste, **antes** de pedir a aprovação
 
 4. Faça o commit no branch de teste incluindo obrigatoriamente o trailer `Co-authored-by` e envie o branch:
    ```powershell
+   node scripts/preservar-eol.cjs
    git add package.json package-lock.json changelog.json
    git commit -m "Release <versão>" -m "Co-authored-by: Claude <noreply@anthropic.com>"
    git push
