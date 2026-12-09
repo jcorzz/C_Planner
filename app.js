@@ -681,8 +681,13 @@ function dueSoonLabel(distance) {
   return `Vence em ${distance} dias`;
 }
 
+// Horas sempre no formato brasileiro (2,5), com até 2 casas decimais.
+function formatHours(value) {
+  return Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+}
+
 function hoursLabel(value) {
-  return `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
+  return `${formatHours(value)} h`;
 }
 
 function sumEffort(list) {
@@ -1020,7 +1025,7 @@ function renderTable() {
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><span class="status-pill ${statusClass(task.status)}">${escapeHtml(task.status)}</span></td>
       <td><span class="priority-pill ${priorityClass(task.priority)}">${escapeHtml(task.priority)}</span></td>
-      <td><span class="effort-value">${task.effort ? escapeHtml(task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
+      <td><span class="effort-value">${task.effort ? escapeHtml(Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
       <td>      <div class="row-action-group"><button class="row-actions delete-action" data-delete="${escapeHtml(task.id)}" title="Excluir atividade" aria-label="Excluir atividade">×</button></div></td>`;
           row.className = "task-row-clickable";
           row.tabIndex = 0;
