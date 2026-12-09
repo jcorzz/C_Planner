@@ -392,9 +392,16 @@ function renderTaskTeamChips(task, taskTeams) {
     if (!showCounters) return `<span class="team-chip" title="${escapeHtml(team.name)}">${escapeHtml(team.name)}</span>`;
     const handoffs = (task.handoffs || []).filter((item) => item.teamId === teamId);
     const label = handoffs.length ? `${team.name} · ${handoffCountLabel(handoffs)}` : team.name;
-    const missing = handoffs.length ? "" : '<span class="handoff-missing">sem envio registrado</span>';
-    return `<span class="team-chip" title="${escapeHtml(label)}">${escapeHtml(label)}</span>${missing}`;
+    return `<span class="team-chip" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`;
   }).join("") || "—";
+}
+
+function renderHandoffWarning(task) {
+  if (task.executionType !== "external" || CLOSED_TASK_STATUSES.includes(task.status) || isTaskFrozen(task)) return "";
+  const missingTeams = (task.teamIds || []).filter((teamId) => !(task.handoffs || []).some((item) => item.teamId === teamId)).map((teamId) => teams.find((team) => team.id === teamId)?.name).filter(Boolean);
+  if (!missingTeams.length) return "";
+  const message = (task.teamIds || []).length > 1 ? `Sem envio registrado: ${missingTeams.join(", ")}` : "Sem envio registrado";
+  return `<span class="handoff-warning" title="${escapeHtml(message)}" aria-label="${escapeHtml(message)}" role="img">⚠</span>`;
 }
 
 function getTaskTeamNames(task) {
@@ -608,7 +615,7 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? (dateDistance(task.end) === 0 ? "Vence hoje" : "Vence amanhã") : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
+      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
       <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
@@ -895,7 +902,7 @@ function appendTeamChannelRow(channel = {}) {
   const row = document.createElement("div");
   row.className = "team-channel-row";
   row.dataset.id = channel.id || crypto.randomUUID();
-  row.innerHTML = `<label class="form-field"><span>Tipo</span><select data-channel-type>${Object.entries(CHANNEL_TYPES).map(([value, label]) => `<option value="${value}" ${(channel.type || "ticket") === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="form-field"><span>Instruções</span><textarea data-channel-instructions rows="2" maxlength="500" placeholder="Opcional. Ex.: abrir na fila X, categoria Y, citar o projeto">${escapeHtml(channel.instructions || "")}</textarea></label><button class="button button-secondary action-button team-delete-button" type="button" data-channel-remove aria-label="Remover forma de envio">Remover</button>`;
+  row.innerHTML = `<label class="form-field"><span>Tipo</span><select data-channel-type>${Object.entries(CHANNEL_TYPES).map(([value, label]) => `<option value="${value}" ${(channel.type || "ticket") === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="form-field"><span>Instruções</span><input data-channel-instructions maxlength="500" placeholder="Opcional. Ex.: abrir na fila X, categoria Y, citar o projeto" value="${escapeHtml(channel.instructions || "")}" /></label><button class="button button-secondary action-button team-delete-button" type="button" data-channel-remove aria-label="Remover forma de envio">Remover</button>`;
   row.querySelector("[data-channel-remove]").addEventListener("click", () => {
     row.remove();
     refreshTeamChannelEmpty();
