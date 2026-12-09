@@ -386,3 +386,11 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 /* Largura fixa: trocar o agrupamento não desloca a busca. */
 .group-by-button { min-width: 140px; justify-content: space-between; }
 .group-by-button strong { margin-right: auto; }
+
+/* Tabela do time: status e prioridade editáveis na linha */
+.pill-button { border: 1px solid transparent; font: inherit; font-size: 8px; cursor: pointer; }
+.status-pill.pill-button:hover,.status-pill.pill-button:focus-visible { border-color: currentColor; outline: 0; }
+.priority-pill.pill-button { padding: 3px 6px; border-radius: 10px; }
+.priority-pill.pill-button:hover,.priority-pill.pill-button:focus-visible { border-color: #cfd8d3; outline: 0; background: #f4f7f5; }
+.inline-option { display: flex; align-items: center; justify-content: space-between; }
+.inline-option .status-pill,.inline-option .priority-pill { font-size: 10px; }

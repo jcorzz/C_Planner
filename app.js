@@ -915,6 +915,14 @@ function filterPopoverContent(field) {
   if (field === "menu") {
     return `<div class="filter-popover-title">Filtrar por</div>${availableFilterFields().map((item) => `<button type="button" class="filter-option" data-filter-pick="${item}">${escapeHtml(FIELD_FILTER_LABELS[item])}</button>`).join("")}`;
   }
+  if (field === "inline") {
+    // Menu de status/prioridade aberto pela etiqueta de uma linha da tabela.
+    const task = tasks.find((item) => item.id === filterPopover.taskId);
+    const isStatus = filterPopover.kind === "status";
+    const current = isStatus ? task?.status : (task?.priority || "Normal");
+    const values = isStatus ? statuses : priorities;
+    return `<div class="filter-popover-title">${isStatus ? "Alterar status" : "Alterar prioridade"}</div>${values.map((value) => `<button type="button" class="filter-option inline-option${current === value ? " selected" : ""}" data-inline-value="${escapeHtml(value)}"><span class="${isStatus ? `status-pill ${statusClass(value)}` : `priority-pill ${priorityClass(value)}`}">${escapeHtml(value)}</span></button>`).join("")}`;
+  }
   if (field === "group") {
     return `<div class="filter-popover-title">Agrupar por</div>${Object.entries(GROUP_LABELS).map(([mode, label]) => `<button type="button" class="filter-option${groupByMode === mode ? " selected" : ""}" data-group-value="${mode}">${escapeHtml(label)}</button>`).join("")}`;
   }
@@ -940,9 +948,9 @@ function filterPopoverContent(field) {
   return `<div class="filter-popover-title">${escapeHtml(FIELD_FILTER_LABELS[field])}</div>${search}<div class="filter-option-list">${list}</div>`;
 }
 
-function openFilterPopover(field, anchor) {
+function openFilterPopover(field, anchor, extra = {}) {
   const popover = document.querySelector("#filter-popover");
-  filterPopover = { field };
+  filterPopover = { field, ...extra };
   popover.innerHTML = filterPopoverContent(field);
   popover.hidden = false;
   const rect = anchor.getBoundingClientRect();
@@ -1023,8 +1031,8 @@ function renderTable() {
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td><div class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("")}</div></td>
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
-      <td><span class="status-pill ${statusClass(task.status)}">${escapeHtml(task.status)}</span></td>
-      <td><span class="priority-pill ${priorityClass(task.priority)}">${escapeHtml(task.priority)}</span></td>
+      <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
+      <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
       <td><span class="effort-value">${task.effort ? escapeHtml(Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
       <td>      <div class="row-action-group"><button class="row-actions delete-action" data-delete="${escapeHtml(task.id)}" title="Excluir atividade" aria-label="Excluir atividade">×</button></div></td>`;
           row.className = "task-row-clickable";
@@ -1033,10 +1041,15 @@ function renderTable() {
     elements.rows.append(row);
   }
         elements.rows.querySelectorAll("tr[data-edit]").forEach((row) => {
-          row.addEventListener("click", (event) => { if (!event.target.closest("[data-delete]")) openTaskDialog(row.dataset.edit); });
+          row.addEventListener("click", (event) => { if (!event.target.closest("[data-delete], [data-inline-edit]")) openTaskDialog(row.dataset.edit); });
           row.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === row) openTaskDialog(row.dataset.edit); });
         });
   elements.rows.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteTask(button.dataset.delete)));
+  elements.rows.querySelectorAll("[data-inline-edit]").forEach((button) => button.addEventListener("click", () => {
+    const sameMenu = filterPopover?.field === "inline" && filterPopover.taskId === button.dataset.taskId && filterPopover.kind === button.dataset.inlineEdit;
+    if (sameMenu) closeFilterPopover();
+    else openFilterPopover("inline", button, { kind: button.dataset.inlineEdit, taskId: button.dataset.taskId });
+  }));
   elements.rows.querySelectorAll("tr[data-group-key]").forEach((row) => {
     const toggle = () => {
       const key = row.dataset.groupKey;
@@ -2010,9 +2023,20 @@ function handleTaskSave(event) {
   showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada à tabela do time.");
 }
 
+function handleQuickTaskPriorityChange(id, priority) {
+  const task = tasks.find((item) => item.id === id);
+  if (!task || !priorities.includes(priority) || (task.priority || "Normal") === priority) return;
+  tasks = tasks.map((item) => item.id === id ? { ...item, priority } : item);
+  saveAll();
+  renderMetrics();
+  renderTable();
+  renderFlowchart();
+  showToast("Prioridade atualizada.");
+}
+
 function handleQuickTaskStatusChange(id, status) {
   const task = tasks.find((item) => item.id === id);
-  if (!task || !statuses.includes(status)) return;
+  if (!task || !statuses.includes(status) || task.status === status) return;
   const previousStatus = task.status;
   tasks = tasks.map((item) => item.id === id ? {
     ...item,
@@ -2620,6 +2644,63 @@ function exportBackup() {
   showToast("Backup exportado.");
 }
 
+// Situação dos envios aos times externos: "Enviado", "Pendente", "Parcial (pendente: ...)" ou "Não se aplica".
+function handoffSituation(task) {
+  if (task.executionType !== "external") return "Não se aplica";
+  const teamIds = (task.teamIds || []).filter((id) => teams.some((team) => team.id === id));
+  if (!teamIds.length) return "Sem time definido";
+  const missing = teamIds.filter((teamId) => !(task.handoffs || []).some((item) => item.teamId === teamId));
+  if (!missing.length) return "Enviado";
+  if (missing.length === teamIds.length) return "Pendente";
+  return `Parcial (pendente: ${missing.map((id) => teams.find((team) => team.id === id)?.name).join(", ")})`;
+}
+
+function handoffDetails(task) {
+  return (task.handoffs || []).map((item) => {
+    const teamName = teams.find((team) => team.id === item.teamId)?.name || "Time removido";
+    const channel = `${channelTypeLabel(item.channelType)}${item.reference ? ` ${item.reference}` : ""}`;
+    return `${teamName}: ${channel}${item.sentAt ? ` em ${fullDateLabel(item.sentAt)}` : ""}${item.note ? ` (${item.note})` : ""}`;
+  }).join(" | ");
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  // Evita que o Excel interprete o texto como fórmula.
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+// Exporta o recorte filtrado da tabela, na ordem da tela, em CSV para o Excel (separador ";" e BOM UTF-8).
+function exportTableCsv() {
+  const list = filteredTasks();
+  if (!list.length) {
+    showToast("Nenhuma atividade para exportar no filtro atual.");
+    return;
+  }
+  const header = ["Atividade", "Projeto", "Entregável", "Fase", "Time", "Envio ao time externo", "Envios registrados", "Pessoas", "Início", "Fim", "Status", "Prioridade", "Esforço (h)"];
+  const lines = list.map((task) => {
+    const linkedProjects = (task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name).filter(Boolean);
+    return [
+      task.name,
+      [task.project, ...linkedProjects].filter(Boolean).join(", "),
+      taskDeliverableNames(task).join(", "),
+      [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))].join(", "),
+      getTaskTeamNames(task).join(", "),
+      handoffSituation(task),
+      handoffDetails(task),
+      task.executionType === "external" ? "" : (task.people || []).join(", "),
+      task.start ? fullDateLabel(task.start) : "",
+      task.end ? fullDateLabel(task.end) : "",
+      task.status,
+      task.priority || "Normal",
+      task.effort && Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : "",
+    ].map(csvCell).join(";");
+  });
+  const csv = `\ufeff${[header.map(csvCell).join(";"), ...lines].join("\r\n")}\r\n`;
+  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `tabela-do-time-${localDateValue()}.csv`);
+  showToast(`Tabela exportada: ${list.length} ${list.length === 1 ? "atividade" : "atividades"}.`);
+}
+
 function downloadBlob(blob, filename) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -2707,7 +2788,7 @@ window.cPlanner?.onUpdateDownloaded?.(async (version) => {
 });
 document.querySelector("#add-task-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#empty-add-button").addEventListener("click", () => openTaskDialog());
-document.querySelector("#export-button").addEventListener("click", exportBackup);
+document.querySelector("#export-button").addEventListener("click", exportTableCsv);
 document.querySelector("#quick-backup").addEventListener("click", exportBackup);
 document.querySelector("#close-dialog").addEventListener("click", () => elements.dialog.close());
 document.querySelector("#cancel-dialog").addEventListener("click", () => {
@@ -2825,6 +2906,16 @@ filterPopoverElement.addEventListener("click", (event) => {
     renderTable();
     return;
   }
+  const inlineOption = event.target.closest("[data-inline-value]");
+  if (inlineOption && filterPopover?.field === "inline") {
+    const { kind, taskId } = filterPopover;
+    closeFilterPopover();
+    if (kind === "status") handleQuickTaskStatusChange(taskId, inlineOption.dataset.inlineValue);
+    else handleQuickTaskPriorityChange(taskId, inlineOption.dataset.inlineValue);
+    // Avisa quando a atividade some da tabela por não atender mais aos filtros.
+    if (!filteredTasks().some((task) => task.id === taskId)) showToast(`${kind === "status" ? "Status atualizado" : "Prioridade atualizada"}. A atividade não aparece no filtro atual.`);
+    return;
+  }
   const groupOption = event.target.closest("[data-group-value]");
   if (groupOption) {
     if (groupByMode !== groupOption.dataset.groupValue) collapsedGroups.clear();
@@ -2891,7 +2982,7 @@ filterPopoverElement.addEventListener("keydown", (event) => {
 
 document.addEventListener("click", (event) => {
   if (!filterPopover || !event.target.isConnected) return;
-  if (filterPopoverElement.contains(event.target) || event.target.closest("#filter-chips [data-filter-edit], #group-by-button")) return;
+  if (filterPopoverElement.contains(event.target) || event.target.closest("#filter-chips [data-filter-edit], #group-by-button, [data-inline-edit]")) return;
   closeFilterPopover();
 });
 document.addEventListener("keydown", (event) => {
