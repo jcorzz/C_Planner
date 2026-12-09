@@ -170,6 +170,7 @@
           <label class="form-field"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>
           <div class="form-field span-two" id="task-people-field"><span>Responsáveis</span><div class="people-picker"><input id="task-people" autocomplete="off" aria-autocomplete="list" aria-controls="people-suggestions" aria-expanded="false" placeholder="Opcional; separe mais de um nome por vírgula" /><div class="people-suggestions" id="people-suggestions" role="listbox" aria-label="Pessoas cadastradas" hidden></div></div><small class="field-note">Opcional. Use pessoas cadastradas e separe mais de um nome por vírgula.</small></div>
           <div class="form-field span-two hidden" id="task-teams-field"><span>Times externos <b>*</b></span><div class="team-checkbox-list" id="task-team-options"></div><small class="field-note">Selecione todos os times que compartilham a execução. Cadastre em Pessoas › Times externos.</small></div>
+          <div class="form-field span-two hidden" id="task-handoffs-field"><span>Envios da demanda</span><div class="handoff-list" id="task-handoff-list"></div><small class="field-note">Registre o ticket, e-mail ou outra referência enviada a cada time.</small></div>
           <label class="form-field"><span>Início previsto</span><input id="task-start" type="date" /></label>
           <label class="form-field"><span>Fim previsto</span><input id="task-end" type="date" /></label>
           <label class="form-field"><span>Início real</span><input id="task-actual-start" type="date" /></label>
@@ -241,6 +242,7 @@
         <input type="hidden" id="team-id" />
         <div class="form-grid">
           <label class="form-field span-two"><span>Nome <b>*</b></span><input id="team-name" required maxlength="80" placeholder="Nome do time externo" /></label>
+          <div class="form-field span-two"><span>Formas de envio</span><div class="team-channel-list" id="team-channel-list"></div><p class="field-note" id="team-channel-empty">Nenhuma forma de envio cadastrada.</p><div><button class="button button-secondary action-button" type="button" id="team-channel-add">＋ Adicionar forma</button></div></div>
         </div>
         <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="team-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar time</button></div>
       </form>

@@ -173,6 +173,31 @@ function getTaskDeliverableIds(task) {
 }
 
 const CLOSED_TASK_STATUSES = ["Concluída", "Cancelada"];
+const CHANNEL_TYPES = { ticket: "Ticket", email: "E-mail", chat: "Chat", other: "Outro" };
+
+function channelTypeLabel(type) {
+  return CHANNEL_TYPES[type] || CHANNEL_TYPES.other;
+}
+
+function handoffReferenceLabel(type) {
+  return type === "ticket" ? "Nº do ticket" : type === "email" ? "Assunto do e-mail" : "Referência";
+}
+
+function teamChannels(team) {
+  return Array.isArray(team?.channels) ? team.channels : [];
+}
+
+function handoffCountLabel(handoffs) {
+  const types = new Set(handoffs.map((item) => item.channelType));
+  const count = handoffs.length;
+  if (types.size === 1 && types.has("ticket")) return `${count} ${count === 1 ? "ticket" : "tickets"}`;
+  if (types.size === 1 && types.has("email")) return `${count} ${count === 1 ? "e-mail" : "e-mails"}`;
+  return `${count} ${count === 1 ? "envio" : "envios"}`;
+}
+
+function isTaskFrozen(task) {
+  return getTaskDeliverableIds(task).some((id) => isDeliverableFrozen(deliverables.find((item) => item.id === id)));
+}
 
 function formatCompletionDate(value) {
   return value ? value.split("-").reverse().join("/") : "";
@@ -358,6 +383,20 @@ function taskDeliverableNames(task) {
   return linkedNames.length ? linkedNames : (task.deliverables || []);
 }
 
+function renderTaskTeamChips(task, taskTeams) {
+  if (task.executionType !== "external") return taskTeams.map((name) => `<span class="team-chip" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`).join("") || "—";
+  const showCounters = !CLOSED_TASK_STATUSES.includes(task.status) && !isTaskFrozen(task);
+  return (task.teamIds || []).map((teamId) => {
+    const team = teams.find((item) => item.id === teamId);
+    if (!team) return "";
+    if (!showCounters) return `<span class="team-chip" title="${escapeHtml(team.name)}">${escapeHtml(team.name)}</span>`;
+    const handoffs = (task.handoffs || []).filter((item) => item.teamId === teamId);
+    const label = handoffs.length ? `${team.name} · ${handoffCountLabel(handoffs)}` : team.name;
+    const missing = handoffs.length ? "" : '<span class="handoff-missing">sem envio registrado</span>';
+    return `<span class="team-chip" title="${escapeHtml(label)}">${escapeHtml(label)}</span>${missing}`;
+  }).join("") || "—";
+}
+
 function getTaskTeamNames(task) {
   if (task.executionType !== "external") return ["Meu time"];
   return (task.teamIds || []).map((id) => teams.find((team) => team.id === id)?.name).filter(Boolean);
@@ -425,7 +464,7 @@ function filteredTasks() {
   return tasks.filter((task) => {
     const teamNames = getTaskTeamNames(task);
     const phaseNames = getTaskPhaseEntries(task).map((entry) => entry.phase);
-    const text = `${task.name} ${task.project} ${taskDeliverableNames(task).join(" ")} ${phaseNames.join(" ")} ${(task.people || []).join(" ")} ${teamNames.join(" ")}`.toLocaleLowerCase("pt-BR");
+    const text = `${task.name} ${task.project} ${taskDeliverableNames(task).join(" ")} ${phaseNames.join(" ")} ${(task.people || []).join(" ")} ${teamNames.join(" ")} ${(task.handoffs || []).map((item) => item.reference).join(" ")}`.toLocaleLowerCase("pt-BR");
     const linkedProjectIds = task.projectLinks || [];
     const taskProject = projects.find((item) => item.name === task.project);
     if ((!taskProject || !activeProjectIds.has(taskProject.id)) && !linkedProjectIds.some((id) => activeProjectIds.has(id))) return false;
@@ -572,7 +611,7 @@ function renderTable() {
       <td class="task-name-cell"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
       <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
-      <td><div class="team-chip-list">${taskTeams.map((name) => `<span class="team-chip" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`).join("") || "—"}</div></td>
+      <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td><div class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("")}</div></td>
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><span class="status-pill ${statusClass(task.status)}">${escapeHtml(task.status)}</span></td>
@@ -792,7 +831,7 @@ function renderPeopleView(target) {
   const tab = (key, label, count) => `<button class="project-tab${peopleTab === key ? " active" : ""}" type="button" role="tab" data-people-tab="${key}" aria-selected="${peopleTab === key}">${label} <span class="people-tab-count">${count}</span></button>`;
   const rows = isPeople
     ? sortRegistry(people).map((person) => registryRow(person, "person", personTasks(person), [`${escapeHtml(person.capacityHoursPerDay || 8)} h/dia`])).join("")
-    : sortRegistry(teams).map((team) => registryRow(team, "team", teamTasks(team), [])).join("");
+    : sortRegistry(teams).map((team) => registryRow(team, "team", teamTasks(team), [escapeHtml(teamChannels(team).map((channel) => channelTypeLabel(channel.type)).join(" · ") || "Sem forma de envio")])).join("");
   const description = isPeople ? "Pessoas do seu time que podem ser responsáveis por atividades." : "Equipes externas que podem executar atividades para o seu time.";
   target.innerHTML = `<div class="project-tabs people-tabs" role="tablist" aria-label="Cadastros de pessoas">${tab("people", "Meu time", people.length)}${tab("teams", "Times externos", teams.length)}</div><div class="secondary-heading people-heading"><p class="section-description">${description}</p><button class="button button-primary" id="new-registry-button"><span class="button-symbol">＋</span> ${isPeople ? "Nova pessoa" : "Novo time"}</button></div><div class="secondary-list">${rows || `<div class="secondary-empty">${isPeople ? "Nenhuma pessoa cadastrada." : "Nenhum time externo cadastrado."}</div>`}</div>`;
   target.querySelectorAll("[data-people-tab]").forEach((button) => button.addEventListener("click", () => {
@@ -846,7 +885,35 @@ function openTeamDialog(id = "") {
   document.querySelector("#team-id").value = team?.id || "";
   document.querySelector("#team-dialog-title").textContent = team ? "Editar time" : "Novo time";
   document.querySelector("#team-name").value = team?.name || "";
+  document.querySelector("#team-channel-list").replaceChildren();
+  teamChannels(team).forEach(appendTeamChannelRow);
+  refreshTeamChannelEmpty();
   document.querySelector("#team-dialog").showModal();
+}
+
+function appendTeamChannelRow(channel = {}) {
+  const row = document.createElement("div");
+  row.className = "team-channel-row";
+  row.dataset.id = channel.id || crypto.randomUUID();
+  row.innerHTML = `<label class="form-field"><span>Tipo</span><select data-channel-type>${Object.entries(CHANNEL_TYPES).map(([value, label]) => `<option value="${value}" ${(channel.type || "ticket") === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="form-field"><span>Instruções</span><textarea data-channel-instructions rows="2" maxlength="500" placeholder="Opcional. Ex.: abrir na fila X, categoria Y, citar o projeto">${escapeHtml(channel.instructions || "")}</textarea></label><button class="button button-secondary action-button team-delete-button" type="button" data-channel-remove aria-label="Remover forma de envio">Remover</button>`;
+  row.querySelector("[data-channel-remove]").addEventListener("click", () => {
+    row.remove();
+    refreshTeamChannelEmpty();
+  });
+  document.querySelector("#team-channel-list").append(row);
+  refreshTeamChannelEmpty();
+}
+
+function refreshTeamChannelEmpty() {
+  document.querySelector("#team-channel-empty").hidden = document.querySelectorAll("#team-channel-list .team-channel-row").length > 0;
+}
+
+function readTeamChannels() {
+  return [...document.querySelectorAll("#team-channel-list .team-channel-row")].map((row) => ({
+    id: row.dataset.id,
+    type: row.querySelector("[data-channel-type]").value,
+    instructions: row.querySelector("[data-channel-instructions]").value.trim(),
+  }));
 }
 
 function handleTeamSave(event) {
@@ -862,7 +929,7 @@ function handleTeamSave(event) {
     showToast("Já existe um time com esse nome.");
     return;
   }
-  const team = { ...(oldTeam || { active: true }), id, name };
+  const team = { ...(oldTeam || { active: true }), id, name, channels: readTeamChannels() };
   teams = oldTeam ? teams.map((item) => item.id === id ? team : item) : [...teams, team];
   saveAll();
   document.querySelector("#team-dialog").close();
@@ -1194,6 +1261,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#task-execution-type").value = task?.executionType || "internal";
   document.querySelector("#task-people").value = task?.executionType === "external" ? "" : (task?.people || []).join(", ");
   renderTaskTeamOptions(task?.teamIds || []);
+  handoffDraft = (task?.handoffs || []).map((item) => ({ ...item }));
   updateTaskExecutionFields();
   document.querySelector("#task-start").value = task?.start || "";
   document.querySelector("#task-end").value = task?.end || "";
@@ -1228,7 +1296,85 @@ function updateTaskExecutionFields() {
   const isExternal = document.querySelector("#task-execution-type").value === "external";
   document.querySelector("#task-people-field").classList.toggle("hidden", isExternal);
   document.querySelector("#task-teams-field").classList.toggle("hidden", !isExternal);
+  document.querySelector("#task-handoffs-field").classList.toggle("hidden", !isExternal || !selectedTaskTeamIds().length);
   if (isExternal) closePeopleSuggestions();
+  renderTaskHandoffs();
+}
+
+let handoffDraft = [];
+
+function selectedTaskTeamIds() {
+  return [...document.querySelectorAll("#task-team-options input:checked")].map((input) => input.value);
+}
+
+function renderTaskHandoffs() {
+  const container = document.querySelector("#task-handoff-list");
+  const teamIds = document.querySelector("#task-execution-type").value === "external" ? selectedTaskTeamIds() : [];
+  container.replaceChildren(...teamIds.map((teamId) => {
+    const team = teams.find((item) => item.id === teamId);
+    const channels = teamChannels(team);
+    const block = document.createElement("div");
+    block.className = "handoff-team";
+    const channelInfo = channels.length
+      ? `<ul class="handoff-channels">${channels.map((channel) => `<li><strong>${escapeHtml(channelTypeLabel(channel.type))}</strong>${channel.instructions ? ` — ${escapeHtml(channel.instructions)}` : ""}</li>`).join("")}</ul>`
+      : '<p class="field-note">Este time não tem forma de envio cadastrada. Cadastre em Pessoas › Times externos.</p>';
+    block.innerHTML = `<div class="handoff-team-heading"><strong>${escapeHtml(team?.name || "Time")}</strong><button class="button button-secondary action-button" type="button" data-handoff-add>＋ Adicionar envio</button></div>${channelInfo}<div class="handoff-rows"></div>`;
+    const rows = block.querySelector(".handoff-rows");
+    const teamHandoffs = handoffDraft.filter((item) => item.teamId === teamId);
+    if (!teamHandoffs.length) rows.innerHTML = '<p class="handoff-empty">Nenhum envio registrado.</p>';
+    teamHandoffs.forEach((handoff) => rows.append(buildHandoffRow(handoff, channels)));
+    block.querySelector("[data-handoff-add]").addEventListener("click", () => {
+      const channel = channels[0];
+      const handoff = { id: crypto.randomUUID(), teamId, channelId: channel?.id || "", channelType: channel?.type || "other", reference: "", sentAt: localDateValue(), note: "" };
+      handoffDraft = [...handoffDraft, handoff];
+      renderTaskHandoffs();
+      container.querySelector(`[data-handoff-id="${handoff.id}"] [data-handoff-reference]`)?.focus();
+    });
+    return block;
+  }));
+}
+
+function buildHandoffRow(handoff, channels) {
+  const row = document.createElement("div");
+  row.className = "handoff-row";
+  row.dataset.handoffId = handoff.id;
+  const update = (changes) => {
+    handoffDraft = handoffDraft.map((item) => item.id === handoff.id ? { ...item, ...changes } : item);
+    Object.assign(handoff, changes);
+  };
+  const channelField = channels.length > 1
+    ? `<label class="form-field"><span>Forma usada</span><select data-handoff-channel>${channels.map((channel) => `<option value="${escapeHtml(channel.id)}" ${channel.id === handoff.channelId ? "selected" : ""}>${escapeHtml(channelTypeLabel(channel.type))}</option>`).join("")}${channels.some((channel) => channel.id === handoff.channelId) ? "" : `<option value="${escapeHtml(handoff.channelId)}" selected>${escapeHtml(channelTypeLabel(handoff.channelType))}</option>`}</select></label>`
+    : "";
+  row.innerHTML = `${channelField}<label class="form-field handoff-reference"><span data-handoff-reference-label>${handoffReferenceLabel(handoff.channelType)}</span><input data-handoff-reference maxlength="200" value="${escapeHtml(handoff.reference || "")}" /></label><label class="form-field"><span>Data de envio</span><input type="date" data-handoff-date value="${escapeHtml(handoff.sentAt || "")}" /></label><label class="form-field handoff-note"><span>Observação</span><input data-handoff-note maxlength="300" placeholder="Opcional" value="${escapeHtml(handoff.note || "")}" /></label><button class="dialog-close handoff-remove" type="button" data-handoff-remove aria-label="Remover envio" title="Remover envio">×</button>`;
+  row.querySelector("[data-handoff-channel]")?.addEventListener("change", (event) => {
+    const channel = channels.find((item) => item.id === event.target.value);
+    update({ channelId: event.target.value, channelType: channel?.type || handoff.channelType });
+    row.querySelector("[data-handoff-reference-label]").textContent = handoffReferenceLabel(handoff.channelType);
+  });
+  row.querySelector("[data-handoff-reference]").addEventListener("input", (event) => update({ reference: event.target.value }));
+  row.querySelector("[data-handoff-reference]").addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  row.querySelector("[data-handoff-note]").addEventListener("input", (event) => update({ note: event.target.value }));
+  row.querySelector("[data-handoff-note]").addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  row.querySelector("[data-handoff-date]").addEventListener("change", (event) => update({ sentAt: event.target.value }));
+  row.querySelector("[data-handoff-remove]").addEventListener("click", () => {
+    handoffDraft = handoffDraft.filter((item) => item.id !== handoff.id);
+    renderTaskHandoffs();
+  });
+  return row;
+}
+
+async function handleTaskTeamToggle(event) {
+  const input = event.target;
+  if (!input.matches("input[type=checkbox]")) return;
+  if (!input.checked && handoffDraft.some((item) => item.teamId === input.value && (item.reference.trim() || item.note.trim()))) {
+    const teamName = teams.find((team) => team.id === input.value)?.name || "este time";
+    if (!await askConfirm("Descartar envios", `Os envios registrados para “${teamName}” serão descartados. Continuar?`, { confirmLabel: "Descartar", cancelLabel: "Cancelar" })) {
+      input.checked = true;
+      return;
+    }
+  }
+  if (!input.checked) handoffDraft = handoffDraft.filter((item) => item.teamId !== input.value);
+  updateTaskExecutionFields();
 }
 
 function closePeopleSuggestions() {
@@ -1350,6 +1496,9 @@ function handleTaskSave(event) {
     sharedDeliverableIds: oldTask?.sharedDeliverableIds || [],
     executionType,
     teamIds: selectedTeamIds,
+    handoffs: handoffDraft
+      .filter((item) => selectedTeamIds.includes(item.teamId) && (item.reference.trim() || item.note.trim()))
+      .map((item) => ({ id: item.id, teamId: item.teamId, channelId: item.channelId || "", channelType: item.channelType || "other", reference: item.reference.trim(), sentAt: item.sentAt || "", note: item.note.trim() })),
     people: assignedPeople,
     start: document.querySelector("#task-start").value,
     end,
@@ -2143,8 +2292,15 @@ document.querySelector("#cancel-dialog").addEventListener("click", () => {
 });
 elements.dialog.addEventListener("close", () => { pendingFlowCreation = null; });
 elements.form.addEventListener("submit", handleTaskSave);
-document.querySelector("#task-execution-type").addEventListener("change", (event) => {
+document.querySelector("#task-execution-type").addEventListener("change", async (event) => {
   const isExternal = event.target.value === "external";
+  if (!isExternal && handoffDraft.some((item) => selectedTaskTeamIds().includes(item.teamId) && (item.reference.trim() || item.note.trim()))) {
+    if (!await askConfirm("Descartar envios", "Os envios registrados para os times externos serão descartados. Continuar?", { confirmLabel: "Descartar", cancelLabel: "Cancelar" })) {
+      event.target.value = "external";
+      return;
+    }
+  }
+  if (!isExternal) handoffDraft = [];
   if (isExternal) {
     document.querySelector("#task-people").value = "";
     closePeopleSuggestions();
@@ -2158,6 +2314,8 @@ document.querySelectorAll("[data-project-tab]").forEach((button) => button.addEv
 document.querySelector("#project-name").addEventListener("invalid", () => setProjectTab("info"));
 document.querySelector("#person-form").addEventListener("submit", handlePersonSave);
 document.querySelector("#team-form").addEventListener("submit", handleTeamSave);
+document.querySelector("#team-channel-add").addEventListener("click", () => appendTeamChannelRow());
+document.querySelector("#task-team-options").addEventListener("change", handleTaskTeamToggle);
 document.querySelector("#share-form").addEventListener("submit", handleShareSave);
 document.querySelector("#choose-activity-type").addEventListener("click", (event) => chooseNewActivity(event.currentTarget.dataset.action));
 document.querySelector("#choose-deliverable-type").addEventListener("click", (event) => {
