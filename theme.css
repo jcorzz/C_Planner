@@ -15,7 +15,6 @@
 .eyebrow-rule { background: #2a8798; }
 .button-primary { background: #17677a; }
 .button-primary:hover { background: #125365; }
-.view-toggle-button.selected { color: #155e70; background: #e8f2f4; }
 .filter-button:hover { color: #17677a; }
 .form-field input:focus,.form-field select:focus,.form-field textarea:focus { border-color: #5c9aa8; box-shadow: 0 0 0 2px #e5f1f3; }
 .secondary-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
@@ -364,3 +363,26 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .closed-projects-toggle.selected .toggle-thumb { left: 13px; }
 /* Largura reservada para "Limpar (n)": o contador não desloca a busca e o agrupamento. */
 #clear-filters { min-width: 82px; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Tabela do time: agrupamento */
+.group-by-button { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border: 1px solid #e1e6e0; border-radius: 5px; color: #6f7d73; background: #fff; font: inherit; font-size: 10px; white-space: nowrap; cursor: pointer; }
+.group-by-button strong { color: #3f4f46; font-weight: 600; }
+.group-by-button:hover,.group-by-button.open { border-color: #9fc3ca; }
+.group-by-button.active { border-color: #b9d3d8; background: #eef6f7; }
+.group-by-button.active strong { color: #155e70; }
+.group-by-button:focus-visible { outline: 2px solid #5c9aa8; outline-offset: 1px; }
+.group-by-caret { color: #8a958e; font-size: 9px; }
+.group-note { padding: 6px 15px; border-bottom: 1px solid #eaeee9; color: #6c7870; background: #f7faf9; font-size: 10px; }
+.group-note[hidden] { display: none; }
+.table-scroll tr.group-heading-row td { padding: 8px 16px; border-bottom: 1px solid #e6ece8; background: #f6f9f7; cursor: pointer; user-select: none; }
+.table-scroll tr.group-heading-row:hover td { background: #eef4f1; }
+.table-scroll tr.group-heading-row:focus-visible { outline: 2px solid #5c9aa8; outline-offset: -2px; }
+.group-heading-content { display: inline-flex; align-items: center; gap: 8px; }
+.group-chevron { width: 10px; color: #7b8a80; font-size: 10px; }
+.group-heading-avatar { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #37614a; background: #e7f2e9; font-size: 8px; font-weight: 700; }
+.group-heading-content .status-pill { padding: 4px; }
+.group-heading-content strong { color: #2f3d35; font-size: 11px; font-weight: 650; }
+.group-heading-meta { color: #87948b; font-size: 10px; }
+/* Largura fixa: trocar o agrupamento não desloca a busca. */
+.group-by-button { min-width: 140px; justify-content: space-between; }
+.group-by-button strong { margin-right: auto; }

@@ -50,7 +50,10 @@ const dueFilter = savedTableFilters.due && typeof savedTableFilters.due === "obj
   : { mode: savedTableFilters.until ? "custom" : "", from: "", to: typeof savedTableFilters.until === "string" ? savedTableFilters.until : "" };
 let includeClosedProjects = savedTableFilters.includeClosed === true;
 const visibleStatuses = new Set(Array.isArray(savedTableFilters.statuses) ? savedTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
-let groupByMode = ["none", "person", "phase"].includes(savedTableFilters.group) ? savedTableFilters.group : "none";
+const GROUP_LABELS = { none: "Nenhum", person: "Responsável", phase: "Fase", project: "Projeto", status: "Status" };
+let groupByMode = Object.hasOwn(GROUP_LABELS, savedTableFilters.group || "") ? savedTableFilters.group : "none";
+// Grupos recolhidos na tabela; voltam todos abertos ao trocar o agrupamento ou reabrir o app.
+const collapsedGroups = new Set();
 let quickFilter = Object.hasOwn(QUICK_FILTERS, savedTableFilters.quick || "") ? savedTableFilters.quick : "";
 let tableSort = SORTABLE_COLUMNS.includes(savedTableFilters.sort?.key) && ["asc", "desc"].includes(savedTableFilters.sort?.dir) ? { key: savedTableFilters.sort.key, dir: savedTableFilters.sort.dir } : null;
 let filterPopover = null;
@@ -644,7 +647,10 @@ function renderTableControls() {
     button.classList.toggle("selected", selected);
     button.setAttribute("aria-pressed", String(selected));
   });
-  document.querySelectorAll(".view-toggle-button").forEach((button) => button.classList.toggle("selected", button.dataset.group === groupByMode));
+  const groupButton = document.querySelector("#group-by-button");
+  groupButton.querySelector("strong").textContent = GROUP_LABELS[groupByMode];
+  groupButton.classList.toggle("active", groupByMode !== "none");
+  groupButton.classList.toggle("open", filterPopover?.field === "group");
   const closedToggle = document.querySelector("#include-closed-toggle");
   closedToggle.classList.toggle("selected", includeClosedProjects);
   closedToggle.setAttribute("aria-pressed", String(includeClosedProjects));
@@ -660,8 +666,111 @@ function riskFor(task) {
   if (["Concluída", "Cancelada"].includes(task.status)) return "ok";
   const distance = dateDistance(task.end);
   if (distance !== null && distance < 0) return "late";
-  if (distance !== null && distance <= 1) return "soon";
+  if (distance !== null && distance <= dueSoonDays()) return "soon";
   return "ok";
+}
+
+// Antecedência do aviso de prazo nas linhas: a mesma das notificações de atividades (ou 1 dia, se desligadas).
+function dueSoonDays() {
+  return notificationSettings.tasks.enabled ? notificationSettings.tasks.daysBefore : 1;
+}
+
+function dueSoonLabel(distance) {
+  if (distance === 0) return "Vence hoje";
+  if (distance === 1) return "Vence amanhã";
+  return `Vence em ${distance} dias`;
+}
+
+function hoursLabel(value) {
+  return `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
+}
+
+function sumEffort(list) {
+  return list.reduce((total, task) => total + (Number(task.effort) || 0), 0);
+}
+
+function isTaskInProjects(task, projectIds) {
+  const taskProject = projects.find((item) => item.name === task.project);
+  return (taskProject && projectIds.has(taskProject.id)) || (task.projectLinks || []).some((id) => projectIds.has(id));
+}
+
+// Uma entrada por (atividade, grupo). A mesma atividade pode cair em mais de um grupo.
+function buildGroupEntries(filtered) {
+  const sortPosition = new Map(filtered.map((task, index) => [task.id, index]));
+  let entries;
+  if (groupByMode === "person") {
+    entries = filtered.flatMap((task) => {
+      if (task.executionType === "external") {
+        const names = getTaskTeamNames(task);
+        return (names.length ? names : ["Time externo sem atribuição"]).map((label) => ({ task, label, kind: "team", order: [1, label] }));
+      }
+      return task.people?.length
+        ? task.people.map((label) => ({ task, label, kind: "person", order: [0, label] }))
+        : [{ task, label: "Sem responsável", kind: "none", order: [2, ""] }];
+    });
+  } else if (groupByMode === "phase") {
+    const selectedProject = projects.find((project) => project.name === tableFilters.project);
+    entries = filtered.flatMap((task) => {
+      const phaseEntries = getTaskPhaseEntries(task).filter((entry) => !selectedProject || entry.projectId === selectedProject.id);
+      const uniqueEntries = [...new Map(phaseEntries.map((entry) => [`${entry.projectId}:${entry.phase}`, entry])).values()];
+      return (uniqueEntries.length ? uniqueEntries : [{ projectId: "", projectName: task.project, phase: "Sem fase" }]).map((entry) => {
+        const phaseProject = projects.find((project) => project.id === entry.projectId);
+        return {
+          task,
+          label: `${entry.projectName} · ${entry.phase}`,
+          kind: "phase",
+          order: [Math.max(0, projects.findIndex((project) => project.id === entry.projectId)), Math.max(0, (phaseProject?.phases || []).indexOf(entry.phase))],
+        };
+      });
+    });
+  } else if (groupByMode === "project") {
+    const projectIds = tableProjectIds();
+    entries = filtered.flatMap((task) => {
+      const names = [...new Set([task.project, ...(task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name)])]
+        .filter((name) => name && projects.some((project) => project.name === name && projectIds.has(project.id)));
+      return (names.length ? names : [task.project || "Sem projeto"]).map((label) => ({ task, label, kind: "project", order: [label] }));
+    });
+  } else if (groupByMode === "status") {
+    entries = filtered.map((task) => ({ task, label: task.status, kind: "status", order: [statuses.indexOf(task.status)] }));
+  } else {
+    return filtered.map((task) => ({ task, label: null, kind: null }));
+  }
+  const compare = (first, second) => (typeof first === "number" ? first - second : String(first).localeCompare(String(second), "pt-BR"));
+  return entries.sort((first, second) => {
+    for (let index = 0; index < first.order.length; index += 1) {
+      const result = compare(first.order[index], second.order[index]);
+      if (result) return result;
+    }
+    // Dentro do grupo vale a ordenação escolhida na tabela.
+    return sortPosition.get(first.task.id) - sortPosition.get(second.task.id);
+  });
+}
+
+const GROUP_DUPLICATE_REASONS = {
+  person: ["por ter mais de um responsável", "por terem mais de um responsável"],
+  phase: ["por estar em mais de uma fase", "por estarem em mais de uma fase"],
+  project: ["por estar compartilhada entre projetos", "por estarem compartilhadas entre projetos"],
+};
+
+function renderGroupNote(entries) {
+  const note = document.querySelector("#group-note");
+  const counts = new Map();
+  if (GROUP_DUPLICATE_REASONS[groupByMode]) entries.forEach(({ task }) => counts.set(task.id, (counts.get(task.id) || 0) + 1));
+  const repeated = [...counts.values()].filter((count) => count > 1).length;
+  note.hidden = !repeated;
+  if (!repeated) return;
+  const [singular, plural] = GROUP_DUPLICATE_REASONS[groupByMode];
+  note.textContent = repeated === 1
+    ? `ⓘ 1 atividade aparece em mais de um grupo ${singular}.`
+    : `ⓘ ${repeated} atividades aparecem em mais de um grupo ${plural}.`;
+}
+
+function groupHeadingTitle(kind, label) {
+  if (kind === "team") return `Time: ${label}`;
+  if (kind === "phase") return `Fase: ${label}`;
+  if (kind === "project") return `Projeto: ${label}`;
+  if (kind === "status") return `Status: ${label}`;
+  return label;
 }
 
 function getNotifications() {
@@ -801,6 +910,9 @@ function filterPopoverContent(field) {
   if (field === "menu") {
     return `<div class="filter-popover-title">Filtrar por</div>${availableFilterFields().map((item) => `<button type="button" class="filter-option" data-filter-pick="${item}">${escapeHtml(FIELD_FILTER_LABELS[item])}</button>`).join("")}`;
   }
+  if (field === "group") {
+    return `<div class="filter-popover-title">Agrupar por</div>${Object.entries(GROUP_LABELS).map(([mode, label]) => `<button type="button" class="filter-option${groupByMode === mode ? " selected" : ""}" data-group-value="${mode}">${escapeHtml(label)}</button>`).join("")}`;
+  }
   if (field === "status") {
     const allVisible = visibleStatuses.size === statuses.length;
     return `<div class="filter-popover-title">Status</div><label class="filter-check"><input type="checkbox" data-status-all ${allVisible ? "checked" : ""} /><span>Todos</span></label>${statuses.map((status) => `<label class="filter-check"><input type="checkbox" data-status-value="${escapeHtml(status)}" ${visibleStatuses.has(status) ? "checked" : ""} /><span class="status-pill ${statusClass(status)}">${escapeHtml(status)}</span></label>`).join("")}<button type="button" class="filter-popover-link" data-status-open>Somente em aberto</button>`;
@@ -840,6 +952,7 @@ function closeFilterPopover() {
   filterPopover = null;
   document.querySelector("#filter-popover").hidden = true;
   renderFilterBar();
+  document.querySelector("#group-by-button").classList.remove("open");
 }
 
 function renderTable() {
@@ -853,48 +966,42 @@ function renderTable() {
   elements.empty.classList.toggle("visible", filtered.length === 0);
   document.querySelector(".table-scroll table").classList.toggle("hidden", filtered.length === 0);
   document.querySelector("#row-count").textContent = `${filtered.length} ${filtered.length === 1 ? "atividade" : "atividades"}`;
-  document.querySelector("#footer-summary").textContent = `Mostrando ${filtered.length} de ${tasks.length} atividades`;
+  const visibleProjectIds = tableProjectIds();
+  const totalInProjects = tasks.filter((task) => isTaskInProjects(task, visibleProjectIds)).length;
+  document.querySelector("#footer-summary").textContent = `Mostrando ${filtered.length} de ${totalInProjects} ${totalInProjects === 1 ? "atividade" : "atividades"} · ${hoursLabel(sumEffort(filtered))}`;
+  const entries = filtered.length ? buildGroupEntries(filtered) : [];
+  renderGroupNote(entries);
   if (filtered.length === 0) return;
 
-  const sortPosition = new Map(filtered.map((task, index) => [task.id, index]));
-  const groups = groupByMode === "person"
-    ? filtered.flatMap((task) => {
-      const isExternal = task.executionType === "external";
-      const labels = isExternal ? (getTaskTeamNames(task).length ? getTaskTeamNames(task) : ["Time externo sem atribuição"]) : (task.people?.length ? task.people : ["Sem responsável"]);
-      return labels.map((label) => ({ task, label, groupType: isExternal ? "team" : "person" }));
-    })
-    : groupByMode === "phase"
-      ? filtered.flatMap((task) => {
-        const selectedProject = projects.find((project) => project.name === tableFilters.project);
-        const entries = getTaskPhaseEntries(task).filter((entry) => !selectedProject || entry.projectId === selectedProject.id);
-        const uniqueEntries = [...new Map(entries.map((entry) => [`${entry.projectId}:${entry.phase}`, entry])).values()];
-        return (uniqueEntries.length ? uniqueEntries : [{ projectId: "", projectName: task.project, phase: "Sem fase" }])
-          .map((entry) => {
-            const phaseProject = projects.find((project) => project.id === entry.projectId);
-            return {
-              task,
-              label: `${entry.projectName} · ${entry.phase}`,
-              groupType: "phase",
-              projectOrder: Math.max(0, projects.findIndex((project) => project.id === entry.projectId)),
-              phaseOrder: Math.max(0, (phaseProject?.phases || []).indexOf(entry.phase)),
-            };
-          });
-      })
-      : filtered.map((task) => ({ task, label: null, groupType: null }));
-  // Os grupos ficam juntos e, dentro de cada grupo, vale a ordenação escolhida na tabela.
-  if (groupByMode === "phase") groups.sort((first, second) => first.projectOrder - second.projectOrder || first.phaseOrder - second.phaseOrder || sortPosition.get(first.task.id) - sortPosition.get(second.task.id));
-  if (groupByMode === "person") groups.sort((first, second) => first.groupType.localeCompare(second.groupType) || first.label.localeCompare(second.label, "pt-BR") || sortPosition.get(first.task.id) - sortPosition.get(second.task.id));
+  const groupStats = new Map();
+  entries.forEach(({ task, kind, label }) => {
+    const key = `${kind}:${label}`;
+    const stats = groupStats.get(key) || { count: 0, effort: 0 };
+    stats.count += 1;
+    stats.effort += Number(task.effort) || 0;
+    groupStats.set(key, stats);
+  });
   let lastGroup = "";
-  for (const { task, label, groupType } of groups) {
-    const groupKey = `${groupType}:${label}`;
+  for (const { task, label, kind } of entries) {
+    const groupType = kind;
+    const groupKey = `${kind}:${label}`;
     if (groupByMode !== "none" && groupKey !== lastGroup) {
+      const { count, effort } = groupStats.get(groupKey);
+      const collapsed = collapsedGroups.has(groupKey);
       const groupRow = document.createElement("tr");
-      groupRow.className = "group-heading-row";
-      const groupCount = groups.filter((item) => item.groupType === groupType && item.label === label).length;
-      groupRow.innerHTML = `<td colspan="10"><span class="group-heading-avatar">${escapeHtml(groupType === "team" ? initials(label) || "T" : initials(label) || "?")}</span><strong>${groupType === "team" ? `Time: ${escapeHtml(label)}` : groupType === "phase" ? `Fase: ${escapeHtml(label)}` : escapeHtml(label)}</strong><span>${groupCount} ${groupCount === 1 ? "atividade" : "atividades"}</span></td>`;
+      groupRow.className = `group-heading-row${collapsed ? " collapsed" : ""}`;
+      groupRow.tabIndex = 0;
+      groupRow.dataset.groupKey = groupKey;
+      groupRow.setAttribute("aria-expanded", String(!collapsed));
+      groupRow.title = collapsed ? "Expandir grupo" : "Recolher grupo";
+      // Fase usa as iniciais da fase (o rótulo é "Projeto · Fase"); "Sem responsável" fica com um traço.
+      const avatarText = kind === "none" ? "–" : initials(kind === "phase" ? label.split(" · ").pop() : label) || (kind === "team" ? "T" : "?");
+      const avatar = kind === "status" ? `<span class="status-pill ${statusClass(label)}"></span>` : `<span class="group-heading-avatar">${escapeHtml(avatarText)}</span>`;
+      groupRow.innerHTML = `<td colspan="10"><span class="group-heading-content"><span class="group-chevron" aria-hidden="true">${collapsed ? "▸" : "▾"}</span>${avatar}<strong>${escapeHtml(groupHeadingTitle(kind, label))}</strong><span class="group-heading-meta">${count} ${count === 1 ? "atividade" : "atividades"} · ${hoursLabel(effort)}</span></span></td>`;
       elements.rows.append(groupRow);
       lastGroup = groupKey;
     }
+    if (collapsedGroups.has(groupKey)) continue;
     const deliverableLabels = taskDeliverableNames(task).map(escapeHtml).join(", ");
     const linkedProjects = (task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name).filter(Boolean);
     const projectLabel = [task.project, ...linkedProjects].join(", ");
@@ -902,7 +1009,7 @@ function renderTable() {
     const taskTeams = getTaskTeamNames(task);
     const taskPhases = [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))];
     const risk = riskFor(task);
-    const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? (dateDistance(task.end) === 0 ? "Vence hoje" : "Vence amanhã") : "";
+    const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? dueSoonLabel(dateDistance(task.end)) : "";
     const row = document.createElement("tr");
     row.innerHTML = `
       <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
@@ -925,6 +1032,21 @@ function renderTable() {
           row.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === row) openTaskDialog(row.dataset.edit); });
         });
   elements.rows.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteTask(button.dataset.delete)));
+  elements.rows.querySelectorAll("tr[data-group-key]").forEach((row) => {
+    const toggle = () => {
+      const key = row.dataset.groupKey;
+      if (collapsedGroups.has(key)) collapsedGroups.delete(key);
+      else collapsedGroups.add(key);
+      renderTable();
+      elements.rows.querySelector(`tr[data-group-key="${CSS.escape(key)}"]`)?.focus();
+    };
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggle();
+    });
+  });
 }
 
 async function deleteTask(taskId) {
@@ -2698,6 +2820,14 @@ filterPopoverElement.addEventListener("click", (event) => {
     renderTable();
     return;
   }
+  const groupOption = event.target.closest("[data-group-value]");
+  if (groupOption) {
+    if (groupByMode !== groupOption.dataset.groupValue) collapsedGroups.clear();
+    groupByMode = groupOption.dataset.groupValue;
+    closeFilterPopover();
+    renderTable();
+    return;
+  }
   const preset = event.target.closest("[data-due-preset]");
   if (preset) {
     Object.assign(dueFilter, { mode: preset.dataset.duePreset, from: "", to: "" });
@@ -2756,7 +2886,7 @@ filterPopoverElement.addEventListener("keydown", (event) => {
 
 document.addEventListener("click", (event) => {
   if (!filterPopover || !event.target.isConnected) return;
-  if (filterPopoverElement.contains(event.target) || event.target.closest("#filter-chips [data-filter-edit]")) return;
+  if (filterPopoverElement.contains(event.target) || event.target.closest("#filter-chips [data-filter-edit], #group-by-button")) return;
   closeFilterPopover();
 });
 document.addEventListener("keydown", (event) => {
@@ -2779,10 +2909,11 @@ document.querySelector("#include-closed-toggle").addEventListener("click", () =>
   includeClosedProjects = !includeClosedProjects;
   renderTable();
 });
-document.querySelectorAll(".view-toggle-button").forEach((button) => button.addEventListener("click", () => {
-  groupByMode = button.dataset.group;
-  renderTable();
-}));
+document.querySelector("#group-by-button").addEventListener("click", (event) => {
+  if (filterPopover?.field === "group") closeFilterPopover();
+  else openFilterPopover("group", event.currentTarget);
+  renderTableControls();
+});
 
 function setVisibleStatuses(list) {
   visibleStatuses.clear();

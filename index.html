@@ -101,11 +101,7 @@
               </div>
               <div class="toolbar-tools">
                 <label class="search-field"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="Buscar atividade ou projeto" /></label>
-                <div class="view-toggle" role="group" aria-label="Agrupamento da tabela">
-                  <button class="view-toggle-button selected" data-group="none" title="Lista única">☷</button>
-                  <button class="view-toggle-button" data-group="person" title="Agrupar por executor">P</button>
-                  <button class="view-toggle-button" data-group="phase" title="Agrupar por fase">F</button>
-                </div>
+                <button type="button" class="group-by-button" id="group-by-button" aria-haspopup="true" title="Agrupar as atividades da tabela">Agrupar: <strong>Nenhum</strong><span class="group-by-caret" aria-hidden="true">▾</span></button>
                 <button class="filter-button" id="clear-filters" title="Limpar filtros">↺ <span>Limpar</span></button>
               </div>
             </div>
@@ -120,6 +116,8 @@
               </div>
             </div>
             <div class="filter-popover" id="filter-popover" role="dialog" aria-label="Escolher filtro" tabindex="-1" hidden></div>
+
+            <div class="group-note" id="group-note" hidden></div>
 
             <div class="table-scroll">
               <table>
