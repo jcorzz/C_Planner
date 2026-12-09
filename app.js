@@ -30,15 +30,17 @@ let peopleTab = "people";
 const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
-const QUICK_FILTERS = { late: "Atrasadas", week: "Esta semana", blocked: "Bloqueadas", handoff: "Envio pendente" };
+const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente" };
+const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", person: "Responsável", team: "Time", status: "Status", until: "Prazo até" };
 const SORTABLE_COLUMNS = ["name", "project", "end", "status", "priority", "effort"];
-// Filtros salvos da tabela: os selects só recebem as opções em updateFilterOptions, então os valores ficam pendentes até lá.
-const savedTableFilters = loadStoredValue(TABLE_FILTERS_KEY, null);
-let pendingTableFilters = savedTableFilters && typeof savedTableFilters === "object" ? savedTableFilters : null;
-const visibleStatuses = new Set(Array.isArray(pendingTableFilters?.statuses) ? pendingTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
-let groupByMode = ["none", "person", "phase"].includes(pendingTableFilters?.group) ? pendingTableFilters.group : "none";
-let quickFilter = Object.hasOwn(QUICK_FILTERS, pendingTableFilters?.quick || "") ? pendingTableFilters.quick : "";
-let tableSort = SORTABLE_COLUMNS.includes(pendingTableFilters?.sort?.key) && ["asc", "desc"].includes(pendingTableFilters?.sort?.dir) ? { key: pendingTableFilters.sort.key, dir: pendingTableFilters.sort.dir } : null;
+// Filtros da tabela, restaurados da sessão anterior. Valores que não existem mais são descartados em sanitizeTableFilters.
+const savedTableFilters = loadStoredValue(TABLE_FILTERS_KEY, null) || {};
+const tableFilters = Object.fromEntries(["project", "phase", "person", "team", "until"].map((key) => [key, typeof savedTableFilters[key] === "string" ? savedTableFilters[key] : ""]));
+const visibleStatuses = new Set(Array.isArray(savedTableFilters.statuses) ? savedTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
+let groupByMode = ["none", "person", "phase"].includes(savedTableFilters.group) ? savedTableFilters.group : "none";
+let quickFilter = Object.hasOwn(QUICK_FILTERS, savedTableFilters.quick || "") ? savedTableFilters.quick : "";
+let tableSort = SORTABLE_COLUMNS.includes(savedTableFilters.sort?.key) && ["asc", "desc"].includes(savedTableFilters.sort?.dir) ? { key: savedTableFilters.sort.key, dir: savedTableFilters.sort.dir } : null;
+let filterPopover = null;
 let projectListFilter = "Ativo";
 let flowchart;
 let selectedFlowProjectId = "";
@@ -505,11 +507,7 @@ function matchesQuickFilter(task, filter) {
 // e ignoram status e filtro rápido, para que clicar num indicador não zere os demais.
 function baseFilteredTasks() {
   const query = normalizeSearchText(document.querySelector("#search-input").value.trim());
-  const project = document.querySelector("#project-filter").value;
-  const phase = document.querySelector("#phase-filter").value;
-  const person = document.querySelector("#person-filter").value;
-  const team = document.querySelector("#team-filter").value;
-  const until = document.querySelector("#date-filter").value;
+  const { project, phase, person, team, until } = tableFilters;
   const activeProjectIds = new Set(projects.filter((item) => item.status !== "Encerrado").map((item) => item.id));
   const selectedProject = projects.find((item) => item.name === project);
   return tasks.filter((task) => {
@@ -557,19 +555,13 @@ function isDefaultStatusSelection() {
 }
 
 function activeFilterCount() {
-  const fields = ["#search-input", "#project-filter", "#phase-filter", "#person-filter", "#team-filter", "#date-filter"];
-  return fields.filter((selector) => document.querySelector(selector).value.trim()).length + (quickFilter ? 1 : 0) + (isDefaultStatusSelection() ? 0 : 1);
+  const fieldCount = Object.values(tableFilters).filter(Boolean).length;
+  return fieldCount + (document.querySelector("#search-input").value.trim() ? 1 : 0) + (quickFilter ? 1 : 0) + (isDefaultStatusSelection() ? 0 : 1);
 }
 
 function saveTableFilters() {
-  if (pendingTableFilters) return;
-  const value = (selector) => document.querySelector(selector).value;
   localStorage.setItem(TABLE_FILTERS_KEY, JSON.stringify({
-    project: value("#project-filter"),
-    phase: value("#phase-filter"),
-    person: value("#person-filter"),
-    team: value("#team-filter"),
-    until: value("#date-filter"),
+    ...tableFilters,
     statuses: [...visibleStatuses],
     quick: quickFilter,
     group: groupByMode,
@@ -655,39 +647,99 @@ function renderMetrics() {
   document.querySelector("#notification-count").textContent = String(getNotifications().length);
 }
 
-function updateFilterOptions() {
-  const projectSelect = document.querySelector("#project-filter");
-  const personSelect = document.querySelector("#person-filter");
-  const teamSelect = document.querySelector("#team-filter");
-  const phaseSelect = document.querySelector("#phase-filter");
-  // Na primeira montagem usa os filtros salvos da sessão anterior; valores que não existem mais são descartados.
-  const restored = pendingTableFilters;
-  const currentProject = restored ? String(restored.project || "") : projectSelect.value;
-  const currentPerson = restored ? String(restored.person || "") : personSelect.value;
-  const currentTeam = restored ? String(restored.team || "") : teamSelect.value;
-  const currentPhase = restored ? String(restored.phase || "") : phaseSelect.value;
-  if (restored) {
-    document.querySelector("#date-filter").value = /^\d{4}-\d{2}-\d{2}$/.test(restored.until || "") ? restored.until : "";
-    pendingTableFilters = null;
+function filterFieldOptions(field) {
+  if (field === "project") return projects.filter((project) => project.status !== "Encerrado").map((project) => project.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }));
+  if (field === "phase") return (projects.find((project) => project.name === tableFilters.project)?.phases || []).map((phase) => ({ value: phase, label: phase }));
+  if (field === "person") return people.map((person) => person.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }));
+  if (field === "team") return [{ value: "internal", label: "Meu time" }, ...teams.map((team) => ({ value: team.id, label: team.name })).sort((first, second) => first.label.localeCompare(second.label, "pt-BR"))];
+  return [];
+}
+
+// Descarta filtros que apontam para projetos, fases, pessoas ou times que não existem mais.
+function sanitizeTableFilters() {
+  ["project", "phase", "person", "team"].forEach((field) => {
+    if (tableFilters[field] && !filterFieldOptions(field).some((option) => option.value === tableFilters[field])) tableFilters[field] = "";
+  });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tableFilters.until)) tableFilters.until = "";
+}
+
+function statusSummary() {
+  if (isDefaultStatusSelection()) return "Em aberto";
+  if (visibleStatuses.size === statuses.length) return "Todos";
+  if (visibleStatuses.size === 0) return "Nenhum";
+  if (visibleStatuses.size <= 2) return statuses.filter((status) => visibleStatuses.has(status)).join(", ");
+  return `${visibleStatuses.size} de ${statuses.length}`;
+}
+
+function fullDateLabel(value) {
+  return new Intl.DateTimeFormat("pt-BR").format(new Date(`${value}T12:00:00`));
+}
+
+function filterValueLabel(field) {
+  if (field === "status") return statusSummary();
+  if (field === "until") return fullDateLabel(tableFilters.until);
+  return filterFieldOptions(field).find((option) => option.value === tableFilters[field])?.label || tableFilters[field];
+}
+
+function availableFilterFields() {
+  return ["project", "phase", "person", "team", "until"].filter((field) => !tableFilters[field] && (field !== "phase" || tableFilters.project));
+}
+
+function renderFilterBar() {
+  const chip = (field, removable) => {
+    const label = `${FIELD_FILTER_LABELS[field]}: ${filterValueLabel(field)}`;
+    return `<span class="filter-chip${filterPopover?.field === field ? " open" : ""}"><button type="button" class="filter-chip-main" data-filter-edit="${field}" title="Alterar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}"><span class="filter-chip-key">${escapeHtml(FIELD_FILTER_LABELS[field])}:</span> ${escapeHtml(filterValueLabel(field))}</button>${removable ? `<button type="button" class="filter-chip-remove" data-filter-remove="${field}" aria-label="Remover filtro ${escapeHtml(label)}" title="Remover filtro">×</button>` : ""}</span>`;
+  };
+  const chips = [
+    chip("status", !isDefaultStatusSelection()),
+    ...["project", "phase", "person", "team", "until"].filter((field) => tableFilters[field]).map((field) => chip(field, true)),
+    ...(["late", "week"].includes(quickFilter) ? [`<span class="filter-chip filter-chip-quick"><span class="filter-chip-main">${escapeHtml(QUICK_FILTERS[quickFilter])}</span><button type="button" class="filter-chip-remove" data-filter-remove="quick" aria-label="Remover filtro ${escapeHtml(QUICK_FILTERS[quickFilter])}" title="Remover filtro">×</button></span>`] : []),
+  ];
+  const addButton = availableFilterFields().length ? `<button type="button" class="add-filter-button${filterPopover?.field === "menu" ? " open" : ""}" data-filter-edit="menu" aria-haspopup="true">＋ Filtro</button>` : "";
+  document.querySelector("#filter-chips").innerHTML = chips.join("") + addButton;
+}
+
+function filterPopoverContent(field) {
+  if (field === "menu") {
+    return `<div class="filter-popover-title">Filtrar por</div>${availableFilterFields().map((item) => `<button type="button" class="filter-option" data-filter-pick="${item}">${escapeHtml(FIELD_FILTER_LABELS[item])}</button>`).join("")}`;
   }
-  const activeProjectNames = projects.filter((project) => project.status !== "Encerrado").map((project) => project.name).sort();
-  const personNames = people.map((person) => person.name).sort();
-  const teamOptions = [{ value: "internal", label: "Meu time" }, ...teams.map((team) => ({ value: team.id, label: team.name })).sort((first, second) => first.label.localeCompare(second.label, "pt-BR"))];
-  const selectedProject = projects.find((project) => project.name === currentProject);
-  const projectPhases = selectedProject?.phases || [];
-  projectSelect.innerHTML = `<option value="">Todos</option>${activeProjectNames.map((name) => `<option>${escapeHtml(name)}</option>`).join("")}`;
-  personSelect.innerHTML = `<option value="">Todos</option>${personNames.map((name) => `<option>${escapeHtml(name)}</option>`).join("")}`;
-  teamSelect.innerHTML = `<option value="">Todos os times</option>${teamOptions.map((team) => `<option value="${escapeHtml(team.value)}">${escapeHtml(team.label)}</option>`).join("")}`;
-  phaseSelect.innerHTML = `<option value="">Todas as fases</option>${projectPhases.map((phase) => `<option value="${escapeHtml(phase)}">${escapeHtml(phase)}</option>`).join("")}`;
-  phaseSelect.disabled = !selectedProject;
-  projectSelect.value = activeProjectNames.includes(currentProject) ? currentProject : "";
-  personSelect.value = personNames.includes(currentPerson) ? currentPerson : "";
-  teamSelect.value = teamOptions.some((team) => team.value === currentTeam) ? currentTeam : "";
-  phaseSelect.value = projectPhases.includes(currentPhase) ? currentPhase : "";
+  if (field === "status") {
+    const allVisible = visibleStatuses.size === statuses.length;
+    return `<div class="filter-popover-title">Status</div><label class="filter-check"><input type="checkbox" data-status-all ${allVisible ? "checked" : ""} /><span>Todos</span></label>${statuses.map((status) => `<label class="filter-check"><input type="checkbox" data-status-value="${escapeHtml(status)}" ${visibleStatuses.has(status) ? "checked" : ""} /><span class="status-pill ${statusClass(status)}">${escapeHtml(status)}</span></label>`).join("")}<button type="button" class="filter-popover-link" data-status-open>Somente em aberto</button>`;
+  }
+  if (field === "until") {
+    return `<div class="filter-popover-title">Prazo até</div><input type="date" class="filter-date-input" data-filter-date value="${escapeHtml(tableFilters.until)}" /><small class="filter-popover-note">Mostra atividades com fim previsto até a data (e as sem data).</small>`;
+  }
+  const options = filterFieldOptions(field);
+  const search = options.length > 8 ? `<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}" />` : "";
+  const list = options.length
+    ? options.map((option) => `<button type="button" class="filter-option${tableFilters[field] === option.value ? " selected" : ""}" data-filter-value="${escapeHtml(option.value)}" data-search-text="${escapeHtml(normalizeSearchText(option.label))}">${escapeHtml(option.label)}</button>`).join("")
+    : `<div class="filter-popover-note">Nenhuma opção cadastrada.</div>`;
+  return `<div class="filter-popover-title">${escapeHtml(FIELD_FILTER_LABELS[field])}</div>${search}<div class="filter-option-list">${list}</div>`;
+}
+
+function openFilterPopover(field, anchor) {
+  const popover = document.querySelector("#filter-popover");
+  filterPopover = { field };
+  popover.innerHTML = filterPopoverContent(field);
+  popover.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  popover.style.top = `${rect.bottom + 6}px`;
+  popover.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popover.offsetWidth - 8))}px`;
+  renderFilterBar();
+  (popover.querySelector("[data-filter-search], [data-filter-date], .filter-option.selected, .filter-option, input") || popover).focus();
+}
+
+function closeFilterPopover() {
+  if (!filterPopover) return;
+  filterPopover = null;
+  document.querySelector("#filter-popover").hidden = true;
+  renderFilterBar();
 }
 
 function renderTable() {
-  updateFilterOptions();
+  sanitizeTableFilters();
+  renderFilterBar();
   renderMetrics();
   renderTableControls();
   saveTableFilters();
@@ -708,7 +760,7 @@ function renderTable() {
     })
     : groupByMode === "phase"
       ? filtered.flatMap((task) => {
-        const selectedProject = projects.find((project) => project.name === document.querySelector("#project-filter").value);
+        const selectedProject = projects.find((project) => project.name === tableFilters.project);
         const entries = getTaskPhaseEntries(task).filter((entry) => !selectedProject || entry.projectId === selectedProject.id);
         const uniqueEntries = [...new Map(entries.map((entry) => [`${entry.projectId}:${entry.phase}`, entry])).values()];
         return (uniqueEntries.length ? uniqueEntries : [{ projectId: "", projectName: task.project, phase: "Sem fase" }])
@@ -2501,51 +2553,105 @@ document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((
     document.querySelector(`#${dialogId}`).close();
   });
 });
-function renderStatusFilter() {
-  const list = document.querySelector("#status-filter-list");
-  const allVisible = visibleStatuses.size === statuses.length;
-  list.innerHTML = `<label class="status-multi-option status-multi-all"><input type="checkbox" data-status-all ${allVisible ? "checked" : ""} /><span>Todos</span></label>${statuses.map((status) => `<label class="status-multi-option"><input type="checkbox" value="${escapeHtml(status)}" ${visibleStatuses.has(status) ? "checked" : ""} /><span class="status-pill ${statusClass(status)}">${escapeHtml(status)}</span></label>`).join("")}<button type="button" class="status-multi-open" data-status-open>Ocultar concluídas e canceladas</button>`;
-  const label = document.querySelector("#status-filter-label");
-  label.textContent = allVisible ? "Todos" : visibleStatuses.size === 0 ? "Nenhum" : visibleStatuses.size <= 2 ? [...statuses].filter((status) => visibleStatuses.has(status)).join(", ") : `${visibleStatuses.size} de ${statuses.length}`;
-  label.title = label.textContent;
+function refreshStatusPopover() {
+  if (filterPopover?.field === "status") document.querySelector("#filter-popover").innerHTML = filterPopoverContent("status");
 }
 
-document.querySelector("#status-filter-list").addEventListener("change", (event) => {
+const filterPopoverElement = document.querySelector("#filter-popover");
+
+document.querySelector("#filter-chips").addEventListener("click", (event) => {
+  const remove = event.target.closest("[data-filter-remove]");
+  if (remove) {
+    const field = remove.dataset.filterRemove;
+    if (field === "quick") quickFilter = "";
+    else if (field === "status") setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
+    else {
+      tableFilters[field] = "";
+      // Sem projeto, a fase deixa de fazer sentido.
+      if (field === "project") tableFilters.phase = "";
+    }
+    closeFilterPopover();
+    renderTable();
+    return;
+  }
+  const edit = event.target.closest("[data-filter-edit]");
+  if (!edit) return;
+  if (filterPopover?.field === edit.dataset.filterEdit) closeFilterPopover();
+  else openFilterPopover(edit.dataset.filterEdit, edit);
+});
+
+filterPopoverElement.addEventListener("click", (event) => {
+  const pick = event.target.closest("[data-filter-pick]");
+  if (pick) {
+    // Do menu "+ Filtro" para a escolha do valor, no mesmo lugar.
+    const anchor = document.querySelector('#filter-chips [data-filter-edit="menu"]');
+    openFilterPopover(pick.dataset.filterPick, anchor);
+    return;
+  }
+  const option = event.target.closest("[data-filter-value]");
+  if (option && filterPopover) {
+    const field = filterPopover.field;
+    tableFilters[field] = option.dataset.filterValue;
+    if (field === "project") tableFilters.phase = "";
+    closeFilterPopover();
+    renderTable();
+    return;
+  }
+  if (event.target.matches("[data-status-open]")) {
+    setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
+    renderTable();
+  }
+});
+
+filterPopoverElement.addEventListener("change", (event) => {
   const input = event.target;
   if (input.matches("[data-status-all]")) {
-    visibleStatuses.clear();
-    if (input.checked) statuses.forEach((status) => visibleStatuses.add(status));
-  } else if (input.checked) visibleStatuses.add(input.value);
-  else visibleStatuses.delete(input.value);
-  renderStatusFilter();
+    setVisibleStatuses(input.checked ? statuses : []);
+  } else if (input.matches("[data-status-value]")) {
+    if (input.checked) visibleStatuses.add(input.dataset.statusValue);
+    else visibleStatuses.delete(input.dataset.statusValue);
+    refreshStatusPopover();
+  } else if (input.matches("[data-filter-date]")) {
+    tableFilters.until = input.value;
+  } else return;
   renderTable();
 });
 
-document.querySelector("#status-filter-list").addEventListener("click", (event) => {
-  if (!event.target.matches("[data-status-open]")) return;
-  visibleStatuses.clear();
-  statuses.filter((status) => !CLOSED_TASK_STATUSES.includes(status)).forEach((status) => visibleStatuses.add(status));
-  renderStatusFilter();
-  renderTable();
+filterPopoverElement.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-filter-search]")) return;
+  const query = normalizeSearchText(event.target.value.trim());
+  filterPopoverElement.querySelectorAll("[data-filter-value]").forEach((option) => { option.hidden = !option.dataset.searchText.includes(query); });
+});
+
+filterPopoverElement.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.matches("[data-filter-date]")) {
+    event.preventDefault();
+    closeFilterPopover();
+  }
+  if (event.key === "Enter" && event.target.matches("[data-filter-search]")) {
+    event.preventDefault();
+    filterPopoverElement.querySelector("[data-filter-value]:not([hidden])")?.click();
+  }
 });
 
 document.addEventListener("click", (event) => {
-  const details = document.querySelector("#status-filter");
-  if (details.open && !details.contains(event.target)) details.open = false;
+  if (!filterPopover || !event.target.isConnected) return;
+  if (filterPopoverElement.contains(event.target) || event.target.closest("#filter-chips [data-filter-edit]")) return;
+  closeFilterPopover();
 });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && filterPopover) closeFilterPopover();
+});
+window.addEventListener("resize", closeFilterPopover);
+document.querySelector(".main-content").addEventListener("scroll", closeFilterPopover, true);
 
-renderStatusFilter();
-
-document.querySelectorAll("#search-input, #project-filter, #phase-filter, #person-filter, #team-filter, #date-filter").forEach((control) => control.addEventListener("input", renderTable));
+document.querySelector("#search-input").addEventListener("input", renderTable);
 document.querySelector("#clear-filters").addEventListener("click", () => {
   document.querySelector("#search-input").value = "";
-  document.querySelector("#project-filter").value = "";
-  document.querySelector("#phase-filter").value = "";
-  document.querySelector("#person-filter").value = "";
-  document.querySelector("#team-filter").value = "";
+  Object.keys(tableFilters).forEach((key) => { tableFilters[key] = ""; });
   setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
   quickFilter = "";
-  document.querySelector("#date-filter").value = "";
+  closeFilterPopover();
   renderTable();
 });
 document.querySelectorAll(".view-toggle-button").forEach((button) => button.addEventListener("click", () => {
@@ -2556,7 +2662,7 @@ document.querySelectorAll(".view-toggle-button").forEach((button) => button.addE
 function setVisibleStatuses(list) {
   visibleStatuses.clear();
   list.forEach((status) => visibleStatuses.add(status));
-  renderStatusFilter();
+  refreshStatusPopover();
 }
 
 document.querySelectorAll("[data-quick-filter]").forEach((button) => button.addEventListener("click", () => {
