@@ -51,7 +51,11 @@ O aplicativo instalado verifica atualizações do repositório público `jcorzz/
 
 Antes de instalar uma atualização, o aplicativo grava uma cópia JSON de todas as chaves do armazenamento local em `backups` dentro do perfil de dados do C_Planner. O perfil e o identificador do aplicativo permanecem estáveis entre versões; os backups não são removidos automaticamente.
 
-Para publicar uma versão aprovada: (1) atualize a versão e o `changelog.json` conforme descrito acima; (2) faça o commit na `main` e envie; (3) crie e envie a tag `v<versão>` apontando para esse commit, por exemplo `git tag v0.2.1` e `git push origin v0.2.1`. A tag deve corresponder exatamente à versão em `package.json`. A GitHub Action em `.github/workflows/release.yml` valida a tag, gera o instalador Windows e cria o Release com `C_Planner-Setup-<versão>.exe`, o `.blockmap` e o `latest.yml` usados pelo atualizador, com as notas tiradas do `changelog.json`. Confirme o commit antes de enviar a tag e acompanhe a execução em Actions.
+Para publicar uma versão aprovada: (1) atualize a versão e o `changelog.json` conforme descrito acima; (2) faça o commit e envie à `main`. Não é preciso criar tag: a GitHub Action em `.github/workflows/release.yml` roda a cada envio à `main` e, quando a versão do `package.json` ainda não tem release, gera o instalador Windows, cria a tag `v<versão>` no commit enviado e publica o Release com `C_Planner-Setup-<versão>.exe`, o `.blockmap` e o `latest.yml` usados pelo atualizador, com as notas tiradas do `changelog.json`. Envios que não mudam a versão não publicam nada. Acompanhe a execução em Actions.
+
+Também é possível publicar enviando a tag manualmente (`git tag v<versão>` e `git push origin v<versão>`, idêntica à versão em `package.json`) ou pelo botão "Run workflow" da Action Release, que publica ou atualiza os arquivos da versão atual.
+
+A Action `.github/workflows/limpar-branches-teste.yml` roda a cada envio à `main` e apaga os branches `teste/*` já incorporados a ela; branches com commits fora da `main` são mantidos.
 
 ## Changelog
 

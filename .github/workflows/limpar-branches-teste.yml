@@ -1,0 +1,36 @@
+name: Limpar branches de teste
+
+# A cada envio à main, apaga os branches teste/* que já foram incorporados a ela
+# (o último commit do branch já está na main). Assim eles saem do menu do testar.bat.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Delete merged teste/* branches
+        run: |
+          git fetch origin '+refs/heads/teste/*:refs/remotes/origin/teste/*' --prune
+          deleted=0
+          for ref in $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/teste/'); do
+            branch="${ref#origin/}"
+            if git merge-base --is-ancestor "$ref" origin/main; then
+              echo "Apagando $branch (já incorporado à main)"
+              git push origin --delete "$branch"
+              deleted=$((deleted + 1))
+            else
+              echo "Mantendo $branch (tem commits fora da main)"
+            fi
+          done
+          echo "Branches apagados: $deleted"

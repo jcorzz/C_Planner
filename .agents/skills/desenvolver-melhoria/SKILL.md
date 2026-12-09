@@ -4,7 +4,7 @@ description: >-
   Use este workflow sempre que for desenvolver uma nova melhoria, funcionalidade ou correção no
   C_Planner. Garante que o repositório local esteja sincronizado com origin/main antes de iniciar,
   conduz a implementação e validação técnica/manual e finaliza com o envio ao Git em dois modos:
-  com liberação de nova release para os usuários (versão, changelog e tag) ou apenas subida do
+  com liberação de nova release para os usuários (versão e changelog; a release sai automaticamente) ou apenas subida do
   código na main sem publicar release.
 ---
 
@@ -90,8 +90,8 @@ Não há testes automatizados no repositório; a validação combina build do Vi
 
 **Regra crítica:** só envie para produção após aprovação explícita do usuário nos testes e **pergunte explicitamente qual dos dois métodos deseja usar** (nunca assuma liberação de release sem confirmação):
 
-- **Método 1 — Liberação em produção com atualização da release disponível aos usuários:** incrementa a versão, atualiza `changelog.json`, envia o commit para `origin/main` e envia a tag `v<versão>` para disparar o GitHub Release e o atualizador automático dos usuários.
-- **Método 2 — Subida do código em produção sem liberar nova versão como release para os usuários:** envia o código validado para `origin/main`, **sem** incrementar versão (`package.json`/`package-lock.json`) e **sem** criar ou enviar tag `v<versão>`, mantendo os usuários finais na release atual até uma futura publicação.
+- **Método 1 — Liberação em produção com atualização da release disponível aos usuários:** incrementa a versão e atualiza `changelog.json`; ao chegar a `origin/main`, a GitHub Action `release.yml` cria a tag `v<versão>` e publica o GitHub Release, que alimenta o atualizador automático dos usuários.
+- **Método 2 — Subida do código em produção sem liberar nova versão como release para os usuários:** envia o código validado para `origin/main`, **sem** incrementar versão (`package.json`/`package-lock.json`) e sem mudar a versão a Action não publica release, mantendo os usuários finais na release atual até uma futura publicação.
 
 **Ordem obrigatória:** prepare tudo no branch `teste/<resumo-curto>` e só leve à `main` local **depois** da aprovação do envio. Assim a `main` local nunca fica com commits não enviados enquanto se aguarda a resposta do usuário.
 
@@ -114,8 +114,8 @@ Antes de executar qualquer um dos dois métodos:
 
 3. Prepare no branch de teste os passos de preparação do método escolhido (no Método 1: versão e `changelog.json`, passos 1 a 4 abaixo) e envie o branch (`git push`), que não exige aprovação.
 
-4. Mostre ao usuário os commits (`git log --oneline origin/main..teste/<resumo-curto>`), os arquivos (`git diff --stat origin/main..teste/<resumo-curto>`), a versão e a tag (se Método 1) e os comandos de envio. Pergunte: "Posso enviar para a main?"
-   - A aprovação do usuário é obrigatória antes de qualquer `git push` para a `main` (inclusive a tag do Método 1).
+4. Mostre ao usuário os commits (`git log --oneline origin/main..teste/<resumo-curto>`), os arquivos (`git diff --stat origin/main..teste/<resumo-curto>`), a versão e o changelog (se Método 1) e os comandos de envio. Pergunte: "Posso enviar para a main?"
+   - A aprovação do usuário é obrigatória antes de qualquer `git push` para a `main`. No Método 1, esse envio já publica a release.
 
 5. **Somente após o "sim"**, leve o código para a `main` e envie em seguida, no mesmo passo:
    ```powershell
@@ -146,6 +146,7 @@ Os passos 1 a 4 são feitos no branch de teste, **antes** de pedir a aprovação
 3. Atualize `changelog.json` consolidando **todas** as melhorias desde a última release:
    - Identifique a última tag publicada e liste todos os commits acumulados desde ela (incluindo os enviados anteriormente pelo Método 2):
      ```powershell
+     git fetch origin --tags
      git describe --tags --abbrev=0
      git log <ultima-tag>..HEAD --oneline
      ```
@@ -164,38 +165,36 @@ Os passos 1 a 4 são feitos no branch de teste, **antes** de pedir a aprovação
 
 5. Após o "sim", leve à `main` e envie (passo 5 de "Antes de executar") e confirme que o commit está em `origin/main`.
 
-6. **Somente depois** de o commit existir em `origin/main`, crie e envie a tag `v<versão>` (idêntica à versão em `package.json`):
-   ```powershell
-   git tag v<versão>
-   git push origin v<versão>
-   ```
+6. **Não crie tag.** O envio à `main` dispara a GitHub Action `.github/workflows/release.yml`: como a versão do `package.json` ainda não tem release, ela gera o instalador NSIS no Windows, cria a tag `v<versão>` no commit enviado e publica o GitHub Release (`C_Planner-Setup-<versão>.exe`, `.blockmap` e `latest.yml`) com as notas extraídas de `changelog.json`.
 
 7. **Verificação pós-envio (Método 1):**
-   - O push da tag `v<versão>` dispara a GitHub Action `.github/workflows/release.yml`, que valida se `v<versão>` corresponde a `package.json`, gera o instalador NSIS no Windows e publica o GitHub Release (`C_Planner-Setup-<versão>.exe`, `.blockmap` e `latest.yml`) com as notas extraídas de `changelog.json`.
-   - Informe ao usuário o hash do commit, a tag enviada e oriente acompanhar a execução em **Actions** no repositório `jcorzz/C_Planner`.
+   - Acompanhe a execução até terminar (leitura pela API funciona):
+     ```bash
+     gh api "repos/jcorzz/C_Planner/actions/runs?per_page=3" --jq '.workflow_runs[] | "\(.name) \(.head_branch) \(.status) \(.conclusion)"'
+     gh api repos/jcorzz/C_Planner/releases/tags/v<versão> --jq '[.name, (.assets[].name)]'
+     ```
+   - Informe ao usuário o hash do commit, a tag `v<versão>` criada pela Action e os arquivos publicados. Se a Action falhar, mostre o erro; ela pode ser executada de novo pelo botão "Run workflow" em **Actions** (publica ou atualiza os arquivos da versão atual).
 
 ---
 
 ### Método 2 — Subida do código em produção sem liberar release aos usuários
 
 1. **Não** execute `scripts/bump-version.cjs`, **não** altere `package.json`/`package-lock.json`, **não** edite `changelog.json` e **não** crie nem envie tags `v*`.
-   - Motivo: `release.yml` só é disparado por tags `v*`, e o aplicativo exibe na tela de Changelog todas as entradas de `changelog.json` com número `v<version>`. As alterações deste commit serão consolidadas no `changelog.json` na próxima liberação pelo Método 1.
+   - Motivo: `release.yml` publica uma release sempre que a versão do `package.json` na `main` ainda não tem release, e o aplicativo exibe na tela de Changelog todas as entradas de `changelog.json` com número `v<version>`. As alterações deste commit serão consolidadas no `changelog.json` na próxima liberação pelo Método 1.
 
 2. Os commits do branch de teste devem ter mensagens claras e específicas descrevendo a melhoria (elas servirão de referência ao montar o changelog da próxima release) e o trailer `Co-authored-by`. Não crie commits diretamente na `main`.
 
 3. Após o "sim", leve à `main` e envie (passo 5 de "Antes de executar").
 
 4. **Verificação pós-envio (Método 2):**
-   - Confirme com `git status -sb` e `git log -n 2 --oneline` que `main` está sincronizada com `origin/main` e que nenhuma tag nova foi criada.
+   - Confirme com `git status -sb` e `git log -n 2 --oneline` que `main` está sincronizada com `origin/main`; a Action Release deve terminar sem publicar nada ("A release v<versão> já existe").
    - Informe ao usuário o hash do commit enviado e confirme que o código está em `origin/main` sem nova release publicada aos usuários.
 
 ---
 
 ### Depois de qualquer método
 
-Apague o branch de teste já incorporado à `main` (não exige aprovação):
+A Action `.github/workflows/limpar-branches-teste.yml` roda a cada envio à `main` e apaga do remoto os branches `teste/*` já incorporados a ela (os que têm commits fora da `main` são mantidos). Assim eles saem do menu do `testar.bat` do usuário. Apague só a cópia local:
 ```powershell
-git push origin --delete teste/<resumo-curto>
 git branch -d teste/<resumo-curto>
 ```
-Assim ele some do menu do `testar.bat` do usuário.
