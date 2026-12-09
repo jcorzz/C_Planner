@@ -6,7 +6,7 @@
 // inteiro com outra terminação, e o commit passa a mostrar todas as linhas como alteradas.
 //
 // Para cada arquivo alterado em relação ao HEAD (ou os informados na linha de comando):
-// - linhas que já existiam no HEAD mantêm a terminação que tinham lá;
+// - linhas que já existiam no HEAD (alinhadas como num diff) mantêm a terminação que tinham lá;
 // - linhas novas ou editadas recebem a terminação predominante do arquivo no HEAD;
 // - arquivos novos recebem a terminação predominante dos arquivos do mesmo tipo no repositório.
 // Arquivos binários e os controlados pelo .gitattributes (eol/text) são ignorados.
@@ -60,6 +60,59 @@ function splitLines(text) {
   return { lines, last };
 }
 
+// Para cada linha atual, a terminação da linha correspondente no HEAD (ou undefined se a linha é nova).
+// Alinha as duas versões como um diff: prefixo e sufixo iguais e, no trecho que mudou, a maior
+// subsequência comum (LCS). Assim linhas repetidas (ex.: "}") mantêm a terminação da posição certa.
+function matchedEndings(headLines, lines) {
+  const endings = new Array(lines.length);
+  let start = 0;
+  while (start < headLines.length && start < lines.length && headLines[start].content === lines[start].content) {
+    endings[start] = headLines[start].eol;
+    start += 1;
+  }
+  let headEnd = headLines.length;
+  let end = lines.length;
+  while (headEnd > start && end > start && headLines[headEnd - 1].content === lines[end - 1].content) {
+    headEnd -= 1;
+    end -= 1;
+    endings[end] = headLines[headEnd].eol;
+  }
+  const oldMiddle = headLines.slice(start, headEnd);
+  const newMiddle = lines.slice(start, end);
+  if (!oldMiddle.length || !newMiddle.length) return endings;
+  if (oldMiddle.length * newMiddle.length > 40_000_000) {
+    // Trecho alterado grande demais para a LCS: casa por conteúdo, na ordem em que as linhas aparecem.
+    const queue = new Map();
+    for (const line of oldMiddle) {
+      if (!queue.has(line.content)) queue.set(line.content, []);
+      queue.get(line.content).push(line.eol);
+    }
+    newMiddle.forEach((line, index) => { endings[start + index] = queue.get(line.content)?.shift(); });
+    return endings;
+  }
+  const rows = oldMiddle.length + 1;
+  const cols = newMiddle.length + 1;
+  const table = new Uint32Array(rows * cols);
+  for (let i = oldMiddle.length - 1; i >= 0; i -= 1) {
+    for (let j = newMiddle.length - 1; j >= 0; j -= 1) {
+      table[i * cols + j] = oldMiddle[i].content === newMiddle[j].content
+        ? table[(i + 1) * cols + j + 1] + 1
+        : Math.max(table[(i + 1) * cols + j], table[i * cols + j + 1]);
+    }
+  }
+  let i = 0;
+  let j = 0;
+  while (i < oldMiddle.length && j < newMiddle.length) {
+    if (oldMiddle[i].content === newMiddle[j].content) {
+      endings[start + j] = oldMiddle[i].eol;
+      i += 1;
+      j += 1;
+    } else if (table[(i + 1) * cols + j] >= table[i * cols + j + 1]) i += 1;
+    else j += 1;
+  }
+  return endings;
+}
+
 function predominantEol(lines) {
   const crlf = lines.filter((line) => line.eol === "\r\n").length;
   if (!lines.length) return null;
@@ -94,15 +147,9 @@ for (const file of changedFiles()) {
   const headLines = head === null ? [] : splitLines(head).lines;
   const fallback = predominantEol(headLines) || extensionDefault(file);
 
-  // Para cada conteúdo de linha do HEAD, a fila das terminações na ordem em que aparecem.
-  const known = new Map();
-  for (const line of headLines) {
-    if (!known.has(line.content)) known.set(line.content, []);
-    known.get(line.content).push(line.eol);
-  }
-
   const { lines, last } = splitLines(current);
-  const fixed = lines.map((line) => line.content + (known.get(line.content)?.shift() ?? fallback)).join("") + last;
+  const endings = matchedEndings(headLines, lines);
+  const fixed = lines.map((line, index) => line.content + (endings[index] ?? fallback)).join("") + last;
   if (fixed === current) continue;
   pending.push(file);
   if (!checkOnly) fs.writeFileSync(file, Buffer.from(fixed, "latin1"));
