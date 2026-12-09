@@ -31,11 +31,24 @@ const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
 const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente" };
-const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", person: "Responsável", team: "Time", status: "Status", until: "Prazo até" };
+const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
+const FILTER_FIELDS = ["project", "phase", "person", "priority", "team", "due"];
+const NO_PERSON_FILTER = "__none__";
+const DUE_PRESETS = { next15: "Próximos 15 dias", thisMonth: "Este mês", nextMonth: "Próximo mês", none: "Sem data definida" };
 const SORTABLE_COLUMNS = ["name", "project", "end", "status", "priority", "effort"];
 // Filtros da tabela, restaurados da sessão anterior. Valores que não existem mais são descartados em sanitizeTableFilters.
 const savedTableFilters = loadStoredValue(TABLE_FILTERS_KEY, null) || {};
-const tableFilters = Object.fromEntries(["project", "phase", "person", "team", "until"].map((key) => [key, typeof savedTableFilters[key] === "string" ? savedTableFilters[key] : ""]));
+const tableFilters = Object.fromEntries(["project", "phase", "team"].map((key) => [key, typeof savedTableFilters[key] === "string" ? savedTableFilters[key] : ""]));
+const stringList = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
+// Responsável e prioridade aceitam vários valores. "person"/"until" são do formato salvo antigo (um valor só / prazo até).
+const multiFilters = {
+  person: Array.isArray(savedTableFilters.people) ? stringList(savedTableFilters.people) : (typeof savedTableFilters.person === "string" && savedTableFilters.person ? [savedTableFilters.person] : []),
+  priority: stringList(savedTableFilters.priorities),
+};
+const dueFilter = savedTableFilters.due && typeof savedTableFilters.due === "object"
+  ? { mode: String(savedTableFilters.due.mode || ""), from: String(savedTableFilters.due.from || ""), to: String(savedTableFilters.due.to || "") }
+  : { mode: savedTableFilters.until ? "custom" : "", from: "", to: typeof savedTableFilters.until === "string" ? savedTableFilters.until : "" };
+let includeClosedProjects = savedTableFilters.includeClosed === true;
 const visibleStatuses = new Set(Array.isArray(savedTableFilters.statuses) ? savedTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
 let groupByMode = ["none", "person", "phase"].includes(savedTableFilters.group) ? savedTableFilters.group : "none";
 let quickFilter = Object.hasOwn(QUICK_FILTERS, savedTableFilters.quick || "") ? savedTableFilters.quick : "";
@@ -507,13 +520,14 @@ function matchesQuickFilter(task, filter) {
 // e ignoram status e filtro rápido, para que clicar num indicador não zere os demais.
 function baseFilteredTasks() {
   const query = normalizeSearchText(document.querySelector("#search-input").value.trim());
-  const { project, phase, person, team, until } = tableFilters;
-  const activeProjectIds = new Set(projects.filter((item) => item.status !== "Encerrado").map((item) => item.id));
+  const { project, phase, team } = tableFilters;
+  const visibleProjectIds = tableProjectIds();
   const selectedProject = projects.find((item) => item.name === project);
+  const range = dueRange();
   return tasks.filter((task) => {
     const linkedProjectIds = task.projectLinks || [];
     const taskProject = projects.find((item) => item.name === task.project);
-    if ((!taskProject || !activeProjectIds.has(taskProject.id)) && !linkedProjectIds.some((id) => activeProjectIds.has(id))) return false;
+    if ((!taskProject || !visibleProjectIds.has(taskProject.id)) && !linkedProjectIds.some((id) => visibleProjectIds.has(id))) return false;
     if (query) {
       const teamNames = getTaskTeamNames(task);
       const phaseNames = getTaskPhaseEntries(task).map((entry) => entry.phase);
@@ -522,12 +536,59 @@ function baseFilteredTasks() {
     }
     if (project && task.project !== project && !(selectedProject && linkedProjectIds.includes(selectedProject.id))) return false;
     if (phase && !getTaskPhaseEntries(task).some((entry) => entry.projectId === selectedProject?.id && entry.phase === phase)) return false;
-    if (person && !(task.people || []).includes(person)) return false;
+    if (multiFilters.person.length && !matchesPersonFilter(task)) return false;
+    if (multiFilters.priority.length && !multiFilters.priority.includes(task.priority || "Normal")) return false;
     if (team === "internal" && task.executionType === "external") return false;
     if (team && team !== "internal" && !(task.teamIds || []).includes(team)) return false;
-    if (until && task.end && task.end > until) return false;
+    if (range === "none" && task.end) return false;
+    if (range && range !== "none" && (!task.end || (range.from && task.end < range.from) || (range.to && task.end > range.to))) return false;
     return true;
   });
+}
+
+// Projetos cujas atividades entram na tabela: só os ativos, ou todos com "Incluir encerrados".
+function tableProjectIds() {
+  return new Set(projects.filter((item) => includeClosedProjects || item.status !== "Encerrado").map((item) => item.id));
+}
+
+function matchesPersonFilter(task) {
+  const taskPeople = task.people || [];
+  if (multiFilters.person.includes(NO_PERSON_FILTER) && task.executionType !== "external" && !taskPeople.length) return true;
+  return taskPeople.some((name) => multiFilters.person.includes(name));
+}
+
+function addDays(date, days) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+// Intervalo do filtro de prazo (pelo fim previsto), "none" para "Sem data definida" ou null sem filtro.
+function dueRange() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (dueFilter.mode === "none") return "none";
+  if (dueFilter.mode === "next15") return { from: localDateValue(today), to: localDateValue(addDays(today, 15)) };
+  if (dueFilter.mode === "thisMonth") return { from: localDateValue(new Date(today.getFullYear(), today.getMonth(), 1)), to: localDateValue(new Date(today.getFullYear(), today.getMonth() + 1, 0)) };
+  if (dueFilter.mode === "nextMonth") return { from: localDateValue(new Date(today.getFullYear(), today.getMonth() + 1, 1)), to: localDateValue(new Date(today.getFullYear(), today.getMonth() + 2, 0)) };
+  if (dueFilter.mode === "custom" && (dueFilter.from || dueFilter.to)) return { from: dueFilter.from, to: dueFilter.to };
+  return null;
+}
+
+function isFilterFieldActive(field) {
+  if (field === "person" || field === "priority") return multiFilters[field].length > 0;
+  if (field === "due") return Boolean(dueFilter.mode);
+  return Boolean(tableFilters[field]);
+}
+
+function clearFilterField(field) {
+  if (field === "person" || field === "priority") multiFilters[field] = [];
+  else if (field === "due") Object.assign(dueFilter, { mode: "", from: "", to: "" });
+  else {
+    tableFilters[field] = "";
+    // Sem projeto, a fase deixa de fazer sentido.
+    if (field === "project") tableFilters.phase = "";
+  }
 }
 
 function compareTasks(first, second) {
@@ -555,13 +616,17 @@ function isDefaultStatusSelection() {
 }
 
 function activeFilterCount() {
-  const fieldCount = Object.values(tableFilters).filter(Boolean).length;
+  const fieldCount = FILTER_FIELDS.filter(isFilterFieldActive).length + (includeClosedProjects ? 1 : 0);
   return fieldCount + (document.querySelector("#search-input").value.trim() ? 1 : 0) + (quickFilter ? 1 : 0) + (isDefaultStatusSelection() ? 0 : 1);
 }
 
 function saveTableFilters() {
   localStorage.setItem(TABLE_FILTERS_KEY, JSON.stringify({
     ...tableFilters,
+    people: multiFilters.person,
+    priorities: multiFilters.priority,
+    due: dueFilter,
+    includeClosed: includeClosedProjects,
     statuses: [...visibleStatuses],
     quick: quickFilter,
     group: groupByMode,
@@ -580,6 +645,9 @@ function renderTableControls() {
     button.setAttribute("aria-pressed", String(selected));
   });
   document.querySelectorAll(".view-toggle-button").forEach((button) => button.classList.toggle("selected", button.dataset.group === groupByMode));
+  const closedToggle = document.querySelector("#include-closed-toggle");
+  closedToggle.classList.toggle("selected", includeClosedProjects);
+  closedToggle.setAttribute("aria-pressed", String(includeClosedProjects));
   document.querySelectorAll("th[data-sort]").forEach((header) => {
     const sorted = tableSort?.key === header.dataset.sort;
     header.classList.toggle("sorted", sorted);
@@ -625,8 +693,8 @@ function isOnlyStatusVisible(status) {
 
 function renderMetrics() {
   const base = baseFilteredTasks();
-  const activeProjectIds = new Set(projects.filter((project) => project.status !== "Encerrado").map((project) => project.id));
-  const projectIds = new Set(base.flatMap((task) => [projects.find((project) => project.name === task.project)?.id, ...(task.projectLinks || [])]).filter((id) => activeProjectIds.has(id)));
+  const visibleProjectIds = tableProjectIds();
+  const projectIds = new Set(base.flatMap((task) => [projects.find((project) => project.name === task.project)?.id, ...(task.projectLinks || [])]).filter((id) => visibleProjectIds.has(id)));
   const inProgress = base.filter((task) => task.status === "Em andamento").length;
   const late = base.filter((task) => riskFor(task) === "late").length;
   const week = base.filter(dueThisWeek).length;
@@ -648,19 +716,29 @@ function renderMetrics() {
 }
 
 function filterFieldOptions(field) {
-  if (field === "project") return projects.filter((project) => project.status !== "Encerrado").map((project) => project.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }));
+  if (field === "project") return projects.filter((project) => includeClosedProjects || project.status !== "Encerrado").sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((project) => ({ value: project.name, label: project.status === "Encerrado" ? `${project.name} (encerrado)` : project.name }));
   if (field === "phase") return (projects.find((project) => project.name === tableFilters.project)?.phases || []).map((phase) => ({ value: phase, label: phase }));
-  if (field === "person") return people.map((person) => person.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }));
+  if (field === "person") return [{ value: NO_PERSON_FILTER, label: "Sem responsável" }, ...people.map((person) => person.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }))];
+  if (field === "priority") return priorities.map((priority) => ({ value: priority, label: priority }));
   if (field === "team") return [{ value: "internal", label: "Meu time" }, ...teams.map((team) => ({ value: team.id, label: team.name })).sort((first, second) => first.label.localeCompare(second.label, "pt-BR"))];
   return [];
 }
 
 // Descarta filtros que apontam para projetos, fases, pessoas ou times que não existem mais.
 function sanitizeTableFilters() {
-  ["project", "phase", "person", "team"].forEach((field) => {
+  ["project", "phase", "team"].forEach((field) => {
     if (tableFilters[field] && !filterFieldOptions(field).some((option) => option.value === tableFilters[field])) tableFilters[field] = "";
   });
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tableFilters.until)) tableFilters.until = "";
+  ["person", "priority"].forEach((field) => {
+    const valid = new Set(filterFieldOptions(field).map((option) => option.value));
+    multiFilters[field] = [...new Set(multiFilters[field])].filter((value) => valid.has(value));
+  });
+  const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (!isDate(dueFilter.from)) dueFilter.from = "";
+  if (!isDate(dueFilter.to)) dueFilter.to = "";
+  if (dueFilter.from && dueFilter.to && dueFilter.from > dueFilter.to) [dueFilter.from, dueFilter.to] = [dueFilter.to, dueFilter.from];
+  if (!["custom", ...Object.keys(DUE_PRESETS)].includes(dueFilter.mode) || (dueFilter.mode === "custom" && !dueFilter.from && !dueFilter.to)) Object.assign(dueFilter, { mode: "", from: "", to: "" });
+  if (dueFilter.mode !== "custom") Object.assign(dueFilter, { from: "", to: "" });
 }
 
 function statusSummary() {
@@ -675,14 +753,34 @@ function fullDateLabel(value) {
   return new Intl.DateTimeFormat("pt-BR").format(new Date(`${value}T12:00:00`));
 }
 
+function shortDateLabel(value) {
+  // Sem o ano quando é o ano atual: 01/12 em vez de 01/12/2026.
+  return value.slice(0, 4) === String(new Date().getFullYear()) ? fullDateLabel(value).slice(0, 5) : fullDateLabel(value);
+}
+
+function dueSummary() {
+  if (dueFilter.mode !== "custom") return DUE_PRESETS[dueFilter.mode] || "";
+  if (dueFilter.from && dueFilter.to) return `${shortDateLabel(dueFilter.from)} a ${shortDateLabel(dueFilter.to)}`;
+  return dueFilter.from ? `a partir de ${shortDateLabel(dueFilter.from)}` : `até ${shortDateLabel(dueFilter.to)}`;
+}
+
+function multiFilterSummary(field) {
+  const values = multiFilters[field];
+  const options = filterFieldOptions(field);
+  if (values.length <= 2) return options.filter((option) => values.includes(option.value)).map((option) => option.label).join(", ");
+  if (field === "priority") return `${values.length} prioridades`;
+  return values.includes(NO_PERSON_FILTER) ? `${values.length} opções` : `${values.length} pessoas`;
+}
+
 function filterValueLabel(field) {
   if (field === "status") return statusSummary();
-  if (field === "until") return fullDateLabel(tableFilters.until);
+  if (field === "due") return dueSummary();
+  if (field === "person" || field === "priority") return multiFilterSummary(field);
   return filterFieldOptions(field).find((option) => option.value === tableFilters[field])?.label || tableFilters[field];
 }
 
 function availableFilterFields() {
-  return ["project", "phase", "person", "team", "until"].filter((field) => !tableFilters[field] && (field !== "phase" || tableFilters.project));
+  return FILTER_FIELDS.filter((field) => !isFilterFieldActive(field) && (field !== "phase" || tableFilters.project));
 }
 
 function renderFilterBar() {
@@ -692,7 +790,7 @@ function renderFilterBar() {
   };
   const chips = [
     chip("status", !isDefaultStatusSelection()),
-    ...["project", "phase", "person", "team", "until"].filter((field) => tableFilters[field]).map((field) => chip(field, true)),
+    ...FILTER_FIELDS.filter(isFilterFieldActive).map((field) => chip(field, true)),
     ...(["late", "week"].includes(quickFilter) ? [`<span class="filter-chip filter-chip-quick"><span class="filter-chip-main">${escapeHtml(QUICK_FILTERS[quickFilter])}</span><button type="button" class="filter-chip-remove" data-filter-remove="quick" aria-label="Remover filtro ${escapeHtml(QUICK_FILTERS[quickFilter])}" title="Remover filtro">×</button></span>`] : []),
   ];
   const addButton = availableFilterFields().length ? `<button type="button" class="add-filter-button${filterPopover?.field === "menu" ? " open" : ""}" data-filter-edit="menu" aria-haspopup="true">＋ Filtro</button>` : "";
@@ -707,10 +805,17 @@ function filterPopoverContent(field) {
     const allVisible = visibleStatuses.size === statuses.length;
     return `<div class="filter-popover-title">Status</div><label class="filter-check"><input type="checkbox" data-status-all ${allVisible ? "checked" : ""} /><span>Todos</span></label>${statuses.map((status) => `<label class="filter-check"><input type="checkbox" data-status-value="${escapeHtml(status)}" ${visibleStatuses.has(status) ? "checked" : ""} /><span class="status-pill ${statusClass(status)}">${escapeHtml(status)}</span></label>`).join("")}<button type="button" class="filter-popover-link" data-status-open>Somente em aberto</button>`;
   }
-  if (field === "until") {
-    return `<div class="filter-popover-title">Prazo até</div><input type="date" class="filter-date-input" data-filter-date value="${escapeHtml(tableFilters.until)}" /><small class="filter-popover-note">Mostra atividades com fim previsto até a data (e as sem data).</small>`;
+  if (field === "due") {
+    const presets = Object.entries(DUE_PRESETS).map(([mode, label]) => `<button type="button" class="filter-option${dueFilter.mode === mode ? " selected" : ""}" data-due-preset="${mode}">${escapeHtml(label)}</button>`).join("");
+    const custom = dueFilter.mode === "custom" ? dueFilter : { from: "", to: "" };
+    return `<div class="filter-popover-title">Prazo (fim previsto)</div><div class="filter-option-list">${presets}</div><div class="filter-popover-subtitle">Personalizado</div><div class="filter-date-range"><label><span>De</span><input type="date" class="filter-date-input" data-due-date="from" value="${escapeHtml(custom.from)}" /></label><label><span>Até</span><input type="date" class="filter-date-input" data-due-date="to" value="${escapeHtml(custom.to)}" /></label></div><small class="filter-popover-note">Com um prazo escolhido, atividades sem data de fim não aparecem.</small>`;
   }
   const options = filterFieldOptions(field);
+  if (field === "person" || field === "priority") {
+    const search = options.length > 8 ? `<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}" />` : "";
+    const checks = options.map((option) => `<label class="filter-check${option.value === NO_PERSON_FILTER ? " filter-check-special" : ""}" data-search-text="${escapeHtml(normalizeSearchText(option.label))}"><input type="checkbox" data-multi-value="${escapeHtml(option.value)}" ${multiFilters[field].includes(option.value) ? "checked" : ""} /><span${field === "priority" ? ` class="priority-pill ${priorityClass(option.value)}"` : ""}>${escapeHtml(option.label)}</span></label>`).join("");
+    return `<div class="filter-popover-title">${escapeHtml(FIELD_FILTER_LABELS[field])}</div>${search}<div class="filter-option-list">${checks}</div>`;
+  }
   const search = options.length > 8 ? `<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}" />` : "";
   const list = options.length
     ? options.map((option) => `<button type="button" class="filter-option${tableFilters[field] === option.value ? " selected" : ""}" data-filter-value="${escapeHtml(option.value)}" data-search-text="${escapeHtml(normalizeSearchText(option.label))}">${escapeHtml(option.label)}</button>`).join("")
@@ -727,7 +832,7 @@ function openFilterPopover(field, anchor) {
   popover.style.top = `${rect.bottom + 6}px`;
   popover.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popover.offsetWidth - 8))}px`;
   renderFilterBar();
-  (popover.querySelector("[data-filter-search], [data-filter-date], .filter-option.selected, .filter-option, input") || popover).focus();
+  (popover.querySelector("[data-filter-search], .filter-option.selected, .filter-option, input") || popover).focus();
 }
 
 function closeFilterPopover() {
@@ -2565,11 +2670,7 @@ document.querySelector("#filter-chips").addEventListener("click", (event) => {
     const field = remove.dataset.filterRemove;
     if (field === "quick") quickFilter = "";
     else if (field === "status") setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
-    else {
-      tableFilters[field] = "";
-      // Sem projeto, a fase deixa de fazer sentido.
-      if (field === "project") tableFilters.phase = "";
-    }
+    else clearFilterField(field);
     closeFilterPopover();
     renderTable();
     return;
@@ -2597,6 +2698,13 @@ filterPopoverElement.addEventListener("click", (event) => {
     renderTable();
     return;
   }
+  const preset = event.target.closest("[data-due-preset]");
+  if (preset) {
+    Object.assign(dueFilter, { mode: preset.dataset.duePreset, from: "", to: "" });
+    closeFilterPopover();
+    renderTable();
+    return;
+  }
   if (event.target.matches("[data-status-open]")) {
     setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
     renderTable();
@@ -2611,8 +2719,17 @@ filterPopoverElement.addEventListener("change", (event) => {
     if (input.checked) visibleStatuses.add(input.dataset.statusValue);
     else visibleStatuses.delete(input.dataset.statusValue);
     refreshStatusPopover();
-  } else if (input.matches("[data-filter-date]")) {
-    tableFilters.until = input.value;
+  } else if (input.matches("[data-multi-value]") && filterPopover) {
+    const values = new Set(multiFilters[filterPopover.field]);
+    if (input.checked) values.add(input.dataset.multiValue);
+    else values.delete(input.dataset.multiValue);
+    multiFilters[filterPopover.field] = [...values];
+  } else if (input.matches("[data-due-date]")) {
+    const from = filterPopoverElement.querySelector('[data-due-date="from"]').value;
+    const to = filterPopoverElement.querySelector('[data-due-date="to"]').value;
+    Object.assign(dueFilter, from || to ? { mode: "custom", from, to } : { mode: "", from: "", to: "" });
+    // Datas personalizadas substituem o atalho escolhido.
+    filterPopoverElement.querySelectorAll("[data-due-preset]").forEach((button) => button.classList.remove("selected"));
   } else return;
   renderTable();
 });
@@ -2620,17 +2737,20 @@ filterPopoverElement.addEventListener("change", (event) => {
 filterPopoverElement.addEventListener("input", (event) => {
   if (!event.target.matches("[data-filter-search]")) return;
   const query = normalizeSearchText(event.target.value.trim());
-  filterPopoverElement.querySelectorAll("[data-filter-value]").forEach((option) => { option.hidden = !option.dataset.searchText.includes(query); });
+  filterPopoverElement.querySelectorAll("[data-search-text]").forEach((option) => { option.hidden = !option.dataset.searchText.includes(query); });
 });
 
 filterPopoverElement.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && event.target.matches("[data-filter-date]")) {
+  if (event.key === "Enter" && event.target.matches("[data-due-date]")) {
     event.preventDefault();
     closeFilterPopover();
   }
   if (event.key === "Enter" && event.target.matches("[data-filter-search]")) {
     event.preventDefault();
-    filterPopoverElement.querySelector("[data-filter-value]:not([hidden])")?.click();
+    const first = filterPopoverElement.querySelector("[data-search-text]:not([hidden])");
+    // Na lista simples escolhe a opção; na de caixas de marcar, marca/desmarca a primeira visível.
+    if (first?.matches("[data-filter-value]")) first.click();
+    else first?.querySelector("input")?.click();
   }
 });
 
@@ -2648,10 +2768,15 @@ document.querySelector(".main-content").addEventListener("scroll", closeFilterPo
 document.querySelector("#search-input").addEventListener("input", renderTable);
 document.querySelector("#clear-filters").addEventListener("click", () => {
   document.querySelector("#search-input").value = "";
-  Object.keys(tableFilters).forEach((key) => { tableFilters[key] = ""; });
+  FILTER_FIELDS.forEach(clearFilterField);
+  includeClosedProjects = false;
   setVisibleStatuses(DEFAULT_VISIBLE_STATUSES);
   quickFilter = "";
   closeFilterPopover();
+  renderTable();
+});
+document.querySelector("#include-closed-toggle").addEventListener("click", () => {
+  includeClosedProjects = !includeClosedProjects;
   renderTable();
 });
 document.querySelectorAll(".view-toggle-button").forEach((button) => button.addEventListener("click", () => {
