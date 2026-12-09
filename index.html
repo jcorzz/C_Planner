@@ -120,19 +120,27 @@
               <div class="active-projects-note"><span class="green-dot"></span> Projetos ativos</div>
             </div>
 
+            <div class="quick-filter-row" role="group" aria-label="Filtros rápidos">
+              <span class="quick-filter-label">Filtros rápidos</span>
+              <button type="button" class="quick-filter-chip" data-quick-filter="late" aria-pressed="false" title="Atividades em aberto com fim previsto já vencido">Atrasadas</button>
+              <button type="button" class="quick-filter-chip" data-quick-filter="week" aria-pressed="false" title="Atividades em aberto com fim previsto de segunda a domingo desta semana">Esta semana</button>
+              <button type="button" class="quick-filter-chip" data-quick-filter="blocked" aria-pressed="false" title="Atividades com status Bloqueada">Bloqueadas</button>
+              <button type="button" class="quick-filter-chip" data-quick-filter="handoff" aria-pressed="false" title="Atividades de times externos com time sem envio registrado">Envio pendente</button>
+            </div>
+
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th class="th-activity">ATIVIDADE</th>
-                    <th>PROJETO / ENTREGÁVEL</th>
+                    <th class="th-activity sortable" data-sort="name" tabindex="0" title="Ordenar por atividade">ATIVIDADE<span class="sort-arrow" aria-hidden="true"></span></th>
+                    <th class="sortable" data-sort="project" tabindex="0" title="Ordenar por projeto">PROJETO / ENTREGÁVEL<span class="sort-arrow" aria-hidden="true"></span></th>
                     <th>FASE</th>
                     <th>TIME RESPONSÁVEL</th>
                     <th>PESSOAS ALOCADAS</th>
-                    <th>PERÍODO PREVISTO</th>
-                    <th>STATUS</th>
-                    <th>PRIORIDADE</th>
-                    <th class="th-effort">ESFORÇO</th>
+                    <th class="sortable" data-sort="end" tabindex="0" title="Ordenar por fim previsto">PERÍODO PREVISTO<span class="sort-arrow" aria-hidden="true"></span></th>
+                    <th class="sortable" data-sort="status" tabindex="0" title="Ordenar por status">STATUS<span class="sort-arrow" aria-hidden="true"></span></th>
+                    <th class="sortable" data-sort="priority" tabindex="0" title="Ordenar por prioridade">PRIORIDADE<span class="sort-arrow" aria-hidden="true"></span></th>
+                    <th class="th-effort sortable" data-sort="effort" tabindex="0" title="Ordenar por esforço">ESFORÇO<span class="sort-arrow" aria-hidden="true"></span></th>
                     <th class="th-menu"><span class="sr-only">Ações</span></th>
                   </tr>
                 </thead>
