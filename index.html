@@ -169,7 +169,7 @@
           <label class="form-field"><span>Entregável</span><select id="task-deliverable"></select></label>
           <label class="form-field"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>
           <div class="form-field span-two" id="task-people-field"><span>Responsáveis</span><div class="people-picker"><input id="task-people" autocomplete="off" aria-autocomplete="list" aria-controls="people-suggestions" aria-expanded="false" placeholder="Opcional; separe mais de um nome por vírgula" /><div class="people-suggestions" id="people-suggestions" role="listbox" aria-label="Pessoas cadastradas" hidden></div></div><small class="field-note">Opcional. Use pessoas cadastradas e separe mais de um nome por vírgula.</small></div>
-          <div class="form-field span-two hidden" id="task-teams-field"><span>Times externos <b>*</b></span><div class="team-checkbox-list" id="task-team-options"></div><small class="field-note">Selecione todos os times que compartilham a execução. Cadastre nomes em Configurações.</small></div>
+          <div class="form-field span-two hidden" id="task-teams-field"><span>Times externos <b>*</b></span><div class="team-checkbox-list" id="task-team-options"></div><small class="field-note">Selecione todos os times que compartilham a execução. Cadastre em Pessoas › Times externos.</small></div>
           <label class="form-field"><span>Início previsto</span><input id="task-start" type="date" /></label>
           <label class="form-field"><span>Fim previsto</span><input id="task-end" type="date" /></label>
           <label class="form-field"><span>Início real</span><input id="task-actual-start" type="date" /></label>
@@ -233,6 +233,16 @@
           <label class="form-field"><span>Capacidade diária (horas)</span><input id="person-capacity" type="number" min="0.5" max="24" step="0.5" value="8" required /></label>
         </div>
         <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="person-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar pessoa</button></div>
+      </form>
+    </dialog>
+    <dialog class="task-dialog entity-dialog" id="team-dialog">
+      <form id="team-form" method="dialog">
+        <div class="dialog-header"><div><div class="eyebrow">RECURSOS</div><h2 id="team-dialog-title">Novo time</h2></div><button class="dialog-close" type="button" data-close-dialog="team-dialog" aria-label="Fechar">×</button></div>
+        <input type="hidden" id="team-id" />
+        <div class="form-grid">
+          <label class="form-field span-two"><span>Nome <b>*</b></span><input id="team-name" required maxlength="80" placeholder="Nome do time externo" /></label>
+        </div>
+        <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="team-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar time</button></div>
       </form>
     </dialog>
     <dialog class="task-dialog entity-dialog add-type-dialog" id="add-type-dialog">

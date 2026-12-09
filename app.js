@@ -26,6 +26,7 @@ let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
 let notificationSettings = normalizeNotificationSettings(loadStoredValue(NOTIFICATION_SETTINGS_KEY, null));
 let currentView = "team";
+let peopleTab = "people";
 const visibleStatuses = new Set(statuses);
 let groupByMode = "none";
 let projectListFilter = "Ativo";
@@ -711,10 +712,7 @@ function renderSecondary(view) {
     target.querySelectorAll("[data-export-project]").forEach((button) => button.addEventListener("click", () => exportProjectPdf(button.dataset.exportProject)));
     target.querySelectorAll("[data-delete-project]").forEach((button) => button.addEventListener("click", () => deleteProject(button.dataset.deleteProject)));
   } else if (view === "people") {
-    const sortedPeople = [...people].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-    target.innerHTML = `<div class="secondary-heading"><button class="button button-primary" id="new-person-button"><span class="button-symbol">＋</span> Nova pessoa</button></div><div class="secondary-list">${sortedPeople.length ? sortedPeople.map((person) => { const assigned = tasks.filter((task) => (task.people || []).includes(person.name) && !["Concluída", "Cancelada"].includes(task.status)); return `<div class="secondary-row"><div><strong>${escapeHtml(person.name)}</strong><small>${assigned.length} atividades ativas · ${new Set(assigned.map((task) => task.project)).size} projetos · ${escapeHtml(person.capacityHoursPerDay || 8)} h/dia</small></div><div class="secondary-row-actions"><span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(person.name))}</span>${escapeHtml(person.name)}</span><button class="button button-secondary action-button" data-edit-person="${escapeHtml(person.id)}">Editar</button></div></div>`; }).join("") : '<div class="secondary-empty">Nenhuma pessoa cadastrada.</div>'}</div>`;
-    target.querySelector("#new-person-button").addEventListener("click", () => openPersonDialog());
-    target.querySelectorAll("[data-edit-person]").forEach((button) => button.addEventListener("click", () => openPersonDialog(button.dataset.editPerson)));
+    renderPeopleView(target);
   } else if (view === "notifications") {
     const upcoming = getNotifications();
     const notificationsOff = !notificationSettings.tasks.enabled && !notificationSettings.checklist.enabled;
@@ -723,7 +721,6 @@ function renderSecondary(view) {
   } else if (view === "settings") {
     target.innerHTML = `<div class="secondary-list"><div class="secondary-row"><div><strong>Backup dos dados</strong><small>Atividades, times e feriados cadastrados neste navegador.</small></div><span>${tasks.length} atividades</span></div><div class="secondary-row"><div><strong>Feriados importados</strong><small>Datas carregadas de arquivos de calendário .ics.</small></div><span>${holidays.length} datas</span></div></div><div class="settings-actions"><button class="button button-primary" id="settings-export">⇧ Exportar backup</button><button class="button button-secondary" id="settings-import">⇩ Importar backup</button><button class="button button-secondary" id="settings-ics">＋ Importar calendário .ics</button><button class="button button-secondary" id="settings-update">⟳ Buscar atualizações</button></div>`;
     renderNotificationSettings(target);
-    renderTeamSettings(target);
     target.querySelector("#settings-export").addEventListener("click", exportBackup);
     target.querySelector("#settings-import").addEventListener("click", () => document.querySelector("#backup-file").click());
     target.querySelector("#settings-ics").addEventListener("click", () => document.querySelector("#ics-file").click());
@@ -762,57 +759,116 @@ function renderNotificationSettings(target) {
   }));
 }
 
-function renderTeamSettings(target) {
-  const section = document.createElement("section");
-  section.className = "team-settings";
-  section.innerHTML = `<div class="team-settings-heading"><div><h2>Times externos</h2><p>Cadastre as equipes que podem executar atividades para o seu time.</p></div></div><form class="team-add-form" id="team-add-form"><input id="new-team-name" maxlength="80" required placeholder="Nome do time" aria-label="Nome do time externo" /><button class="button button-secondary" type="submit"><span class="button-symbol">＋</span> Adicionar time</button></form><div class="team-list">${teams.length ? teams.map((team) => `<div class="team-list-row"><strong>${escapeHtml(team.name)}</strong><div><button class="button button-secondary action-button" data-rename-team="${escapeHtml(team.id)}">Renomear</button><button class="button button-secondary action-button team-delete-button" data-delete-team="${escapeHtml(team.id)}">Remover</button></div></div>`).join("") : '<p class="team-list-empty">Nenhum time externo cadastrado.</p>'}</div>`;
-  target.querySelector(".settings-actions").before(section);
-  section.querySelector("#team-add-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const name = section.querySelector("#new-team-name").value.trim();
-    if (!name) {
-      showToast("Informe o nome do time.");
-      return;
-    }
-    if (teams.some((team) => team.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
-      showToast("Já existe um time com esse nome.");
-      return;
-    }
-    teams = [...teams, { id: crypto.randomUUID(), name }];
-    saveAll();
-    renderSecondary("settings");
-    renderTable();
-    showToast("Time externo cadastrado.");
-  });
-  section.querySelectorAll("  [data-rename-team]").forEach((button) => button.addEventListener("click", async () => {
-    const team = teams.find((item) => item.id === button.dataset.renameTeam);
-    if (!team) return;
-      const name = (await askText("Renomear time", "Novo nome do time", team.name))?.trim();
-    if (!name || name === team.name) return;
-    if (teams.some((item) => item.id !== team.id && item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
-      showToast("Já existe um time com esse nome.");
-      return;
-    }
-    teams = teams.map((item) => item.id === team.id ? { ...item, name } : item);
-    saveAll();
-    renderSecondary("settings");
-    renderTable();
-    showToast("Time renomeado.");
+function isRegistryActive(item) {
+  return item?.active !== false;
+}
+
+function sortRegistry(items) {
+  return [...items].sort((first, second) => Number(!isRegistryActive(first)) - Number(!isRegistryActive(second)) || first.name.localeCompare(second.name, "pt-BR"));
+}
+
+function personTasks(person) {
+  return tasks.filter((task) => (task.people || []).includes(person.name));
+}
+
+function teamTasks(team) {
+  return tasks.filter((task) => (task.teamIds || []).includes(team.id));
+}
+
+function registryRow(item, kind, relatedTasks, details) {
+  const activeTasks = relatedTasks.filter((task) => !["Concluída", "Cancelada"].includes(task.status));
+  const active = isRegistryActive(item);
+  const summary = [`${activeTasks.length} ${activeTasks.length === 1 ? "atividade ativa" : "atividades ativas"}`, `${new Set(activeTasks.map((task) => task.project)).size} projetos`, ...details].join(" · ");
+  const id = escapeHtml(item.id);
+  const toggleButton = active
+    ? (relatedTasks.length ? `<button class="button button-secondary action-button" data-registry-toggle="${kind}" data-id="${id}" title="Possui atividades vinculadas; inative para deixar de sugerir">Inativar</button>` : "")
+    : `<button class="button button-secondary action-button" data-registry-toggle="${kind}" data-id="${id}">Reativar</button>`;
+  const removeButton = relatedTasks.length ? "" : `<button class="button button-secondary action-button team-delete-button" data-registry-remove="${kind}" data-id="${id}">Remover</button>`;
+  return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(item.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}</strong><small>${summary}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-registry-edit="${kind}" data-id="${id}">Editar</button>${toggleButton}${removeButton}</div></div>`;
+}
+
+function renderPeopleView(target) {
+  const isPeople = peopleTab === "people";
+  const tab = (key, label, count) => `<button class="project-tab${peopleTab === key ? " active" : ""}" type="button" role="tab" data-people-tab="${key}" aria-selected="${peopleTab === key}">${label} <span class="people-tab-count">${count}</span></button>`;
+  const rows = isPeople
+    ? sortRegistry(people).map((person) => registryRow(person, "person", personTasks(person), [`${escapeHtml(person.capacityHoursPerDay || 8)} h/dia`])).join("")
+    : sortRegistry(teams).map((team) => registryRow(team, "team", teamTasks(team), [])).join("");
+  const description = isPeople ? "Pessoas do seu time que podem ser responsáveis por atividades." : "Equipes externas que podem executar atividades para o seu time.";
+  target.innerHTML = `<div class="project-tabs people-tabs" role="tablist" aria-label="Cadastros de pessoas">${tab("people", "Meu time", people.length)}${tab("teams", "Times externos", teams.length)}</div><div class="secondary-heading people-heading"><p class="section-description">${description}</p><button class="button button-primary" id="new-registry-button"><span class="button-symbol">＋</span> ${isPeople ? "Nova pessoa" : "Novo time"}</button></div><div class="secondary-list">${rows || `<div class="secondary-empty">${isPeople ? "Nenhuma pessoa cadastrada." : "Nenhum time externo cadastrado."}</div>`}</div>`;
+  target.querySelectorAll("[data-people-tab]").forEach((button) => button.addEventListener("click", () => {
+    peopleTab = button.dataset.peopleTab;
+    renderSecondary("people");
   }));
-  section.querySelectorAll("[data-delete-team]").forEach((button) => button.addEventListener("click", async () => {
-    const team = teams.find((item) => item.id === button.dataset.deleteTeam);
-    if (!team) return;
-    if (tasks.some((task) => (task.teamIds || []).includes(team.id))) {
-      showToast("Remova esse time das atividades antes de excluí-lo.");
-      return;
-    }
-    if (!await askConfirm("Remover time", `Remover o time “${team.name}” do cadastro?`, { confirmLabel: "Remover", cancelLabel: "Cancelar" })) return;
-    teams = teams.filter((item) => item.id !== team.id);
-    saveAll();
-    renderSecondary("settings");
-    renderTable();
-    showToast("Time removido.");
-  }));
+  target.querySelector("#new-registry-button").addEventListener("click", () => (isPeople ? openPersonDialog() : openTeamDialog()));
+  target.querySelectorAll("[data-registry-edit]").forEach((button) => button.addEventListener("click", () => (button.dataset.registryEdit === "person" ? openPersonDialog(button.dataset.id) : openTeamDialog(button.dataset.id))));
+  target.querySelectorAll("[data-registry-toggle]").forEach((button) => button.addEventListener("click", () => toggleRegistryActive(button.dataset.registryToggle, button.dataset.id)));
+  target.querySelectorAll("[data-registry-remove]").forEach((button) => button.addEventListener("click", () => removeRegistryItem(button.dataset.registryRemove, button.dataset.id)));
+}
+
+async function toggleRegistryActive(kind, id) {
+  const list = kind === "person" ? people : teams;
+  const item = list.find((entry) => entry.id === id);
+  if (!item) return;
+  const activate = !isRegistryActive(item);
+  const message = kind === "person"
+    ? `Inativar a pessoa “${item.name}”? Ela deixa de ser sugerida em novas atividades, mas continua nas atividades atuais e no histórico.`
+    : `Inativar o time “${item.name}”? Ele deixa de aparecer em novas atividades, mas continua nas atividades atuais e no histórico.`;
+  if (!activate && !await askConfirm(kind === "person" ? "Inativar pessoa" : "Inativar time", message, { confirmLabel: "Inativar", cancelLabel: "Cancelar" })) return;
+  const updated = list.map((entry) => entry.id === id ? { ...entry, active: activate } : entry);
+  if (kind === "person") people = updated;
+  else teams = updated;
+  saveAll();
+  renderTable();
+  renderSecondary("people");
+  showToast(kind === "person" ? (activate ? "Pessoa reativada." : "Pessoa inativada.") : (activate ? "Time reativado." : "Time inativado."));
+}
+
+async function removeRegistryItem(kind, id) {
+  const isPerson = kind === "person";
+  const item = (isPerson ? people : teams).find((entry) => entry.id === id);
+  if (!item) return;
+  if ((isPerson ? personTasks(item) : teamTasks(item)).length) {
+    showToast(isPerson ? "Essa pessoa tem atividades vinculadas. Inative-a em vez de remover." : "Esse time tem atividades vinculadas. Inative-o em vez de remover.");
+    return;
+  }
+  if (!await askConfirm(isPerson ? "Remover pessoa" : "Remover time", `Remover ${isPerson ? "a pessoa" : "o time"} “${item.name}” do cadastro?`, { confirmLabel: "Remover", cancelLabel: "Cancelar" })) return;
+  if (isPerson) people = people.filter((entry) => entry.id !== id);
+  else teams = teams.filter((entry) => entry.id !== id);
+  saveAll();
+  renderTable();
+  renderSecondary("people");
+  showToast(isPerson ? "Pessoa removida." : "Time removido.");
+}
+
+function openTeamDialog(id = "") {
+  const team = teams.find((item) => item.id === id);
+  document.querySelector("#team-form").reset();
+  document.querySelector("#team-id").value = team?.id || "";
+  document.querySelector("#team-dialog-title").textContent = team ? "Editar time" : "Novo time";
+  document.querySelector("#team-name").value = team?.name || "";
+  document.querySelector("#team-dialog").showModal();
+}
+
+function handleTeamSave(event) {
+  event.preventDefault();
+  const id = document.querySelector("#team-id").value || crypto.randomUUID();
+  const oldTeam = teams.find((item) => item.id === id);
+  const name = document.querySelector("#team-name").value.trim();
+  if (!name) {
+    showToast("Informe o nome do time.");
+    return;
+  }
+  if (teams.some((team) => team.id !== id && team.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+    showToast("Já existe um time com esse nome.");
+    return;
+  }
+  const team = { ...(oldTeam || { active: true }), id, name };
+  teams = oldTeam ? teams.map((item) => item.id === id ? team : item) : [...teams, team];
+  saveAll();
+  document.querySelector("#team-dialog").close();
+  renderTable();
+  renderSecondary("people");
+  showToast(oldTeam ? "Time atualizado." : "Time externo cadastrado.");
 }
 
 function renderChangelog() {
@@ -1164,7 +1220,8 @@ function refreshTaskOptions(selectedProject = "", selectedDeliverableId = "") {
 
 function renderTaskTeamOptions(selectedTeamIds = []) {
   const options = document.querySelector("#task-team-options");
-  options.innerHTML = teams.length ? teams.map((team) => `<label class="team-checkbox"><input type="checkbox" value="${escapeHtml(team.id)}" ${selectedTeamIds.includes(team.id) ? "checked" : ""} /><span>${escapeHtml(team.name)}</span></label>`).join("") : '<span class="field-note">Nenhum time cadastrado. Adicione nomes em Configurações.</span>';
+  const availableTeams = teams.filter((team) => isRegistryActive(team) || selectedTeamIds.includes(team.id));
+  options.innerHTML = availableTeams.length ? availableTeams.map((team) => `<label class="team-checkbox"><input type="checkbox" value="${escapeHtml(team.id)}" ${selectedTeamIds.includes(team.id) ? "checked" : ""} /><span>${escapeHtml(team.name)}${isRegistryActive(team) ? "" : " (inativo)"}</span></label>`).join("") : '<span class="field-note">Nenhum time ativo cadastrado. Cadastre em Pessoas › Times externos.</span>';
 }
 
 function updateTaskExecutionFields() {
@@ -1188,7 +1245,7 @@ function updatePeopleSuggestions() {
   const parts = input.value.split(",");
   const query = parts.at(-1).trim().toLocaleLowerCase("pt-BR");
   const selected = new Set(parts.slice(0, -1).map((name) => name.trim().toLocaleLowerCase("pt-BR")));
-  const matches = people.filter((person) => !selected.has(person.name.toLocaleLowerCase("pt-BR"))
+  const matches = people.filter((person) => isRegistryActive(person) && !selected.has(person.name.toLocaleLowerCase("pt-BR"))
     && person.name.toLocaleLowerCase("pt-BR").includes(query));
   suggestions.replaceChildren(...matches.map((person) => {
     const option = document.createElement("button");
@@ -1264,6 +1321,19 @@ function handleTaskSave(event) {
   }
   if (unknownPeople.length) {
     showToast("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.");
+    return;
+  }
+  const newlyAddedInactive = selectedPeople.filter((name) => {
+    const person = people.find((item) => item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
+    return person && !isRegistryActive(person) && !(oldTask?.people || []).includes(person.name);
+  });
+  if (newlyAddedInactive.length) {
+    showToast(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`);
+    return;
+  }
+  const newlyAddedInactiveTeams = selectedTeamIds.filter((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldTask?.teamIds || []).includes(teamId));
+  if (newlyAddedInactiveTeams.length) {
+    showToast("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.");
     return;
   }
   if (executionType === "external" && !selectedTeamIds.length) {
@@ -1954,7 +2024,7 @@ function handlePersonSave(event) {
     showToast("Já existe uma pessoa com esse nome.");
     return;
   }
-  const person = { id, name, capacityHoursPerDay: Number(document.querySelector("#person-capacity").value) || 8 };
+  const person = { ...(oldPerson || { active: true }), id, name, capacityHoursPerDay: Number(document.querySelector("#person-capacity").value) || 8 };
   if (oldPerson && oldPerson.name !== name) {
     tasks = tasks.map((task) => ({ ...task, people: (task.people || []).map((assigned) => assigned === oldPerson.name ? name : assigned) }));
   }
@@ -2087,6 +2157,7 @@ document.querySelector("#project-form").addEventListener("submit", handleProject
 document.querySelectorAll("[data-project-tab]").forEach((button) => button.addEventListener("click", () => setProjectTab(button.dataset.projectTab)));
 document.querySelector("#project-name").addEventListener("invalid", () => setProjectTab("info"));
 document.querySelector("#person-form").addEventListener("submit", handlePersonSave);
+document.querySelector("#team-form").addEventListener("submit", handleTeamSave);
 document.querySelector("#share-form").addEventListener("submit", handleShareSave);
 document.querySelector("#choose-activity-type").addEventListener("click", (event) => chooseNewActivity(event.currentTarget.dataset.action));
 document.querySelector("#choose-deliverable-type").addEventListener("click", (event) => {
