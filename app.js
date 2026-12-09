@@ -915,6 +915,17 @@ function filterPopoverContent(field) {
   if (field === "menu") {
     return `<div class="filter-popover-title">Filtrar por</div>${availableFilterFields().map((item) => `<button type="button" class="filter-option" data-filter-pick="${item}">${escapeHtml(FIELD_FILTER_LABELS[item])}</button>`).join("")}`;
   }
+  if (field === "inline" && filterPopover.kind === "people") {
+    // Pessoas alocadas: só pessoas cadastradas; inativas só aparecem se já estiverem alocadas (para poder remover).
+    const task = tasks.find((item) => item.id === filterPopover.taskId);
+    const assigned = task?.people || [];
+    const options = people
+      .filter((person) => isRegistryActive(person) || assigned.includes(person.name))
+      .sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+    const search = options.length > 8 ? '<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar pessoa" />' : "";
+    const checks = options.map((person) => `<label class="filter-check" data-search-text="${escapeHtml(normalizeSearchText(person.name))}"><input type="checkbox" data-people-value="${escapeHtml(person.name)}" ${assigned.includes(person.name) ? "checked" : ""} /><span>${escapeHtml(person.name)}${isRegistryActive(person) ? "" : ' <small class="inactive-note">(inativa)</small>'}</span></label>`).join("");
+    return `<div class="filter-popover-title">Pessoas alocadas</div>${search}<div class="filter-option-list">${checks || '<div class="filter-popover-note">Nenhuma pessoa ativa cadastrada. Cadastre em Pessoas.</div>'}</div>`;
+  }
   if (field === "inline") {
     // Menu de status/prioridade aberto pela etiqueta de uma linha da tabela.
     const task = tasks.find((item) => item.id === filterPopover.taskId);
@@ -1029,7 +1040,7 @@ function renderTable() {
       <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
-      <td><div class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("")}</div></td>
+      <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
@@ -2023,6 +2034,25 @@ function handleTaskSave(event) {
   showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada à tabela do time.");
 }
 
+function handleQuickTaskPeopleChange(id, name, checked) {
+  const task = tasks.find((item) => item.id === id);
+  const person = people.find((item) => item.name === name);
+  if (!task || task.executionType === "external" || !person) return;
+  const current = task.people || [];
+  // Mesma regra do formulário: pessoa inativa não pode ser adicionada, só removida.
+  if (checked && !isRegistryActive(person) && !current.includes(name)) {
+    showToast(`Pessoa inativa não pode ser adicionada: ${name}. Reative-a em Pessoas.`);
+    return;
+  }
+  const nextPeople = checked ? [...new Set([...current, name])] : current.filter((item) => item !== name);
+  tasks = tasks.map((item) => item.id === id ? { ...item, people: nextPeople } : item);
+  saveAll();
+  renderMetrics();
+  renderTable();
+  renderFlowchart();
+  showToast("Pessoas alocadas atualizadas.");
+}
+
 function handleQuickTaskPriorityChange(id, priority) {
   const task = tasks.find((item) => item.id === id);
   if (!task || !priorities.includes(priority) || (task.priority || "Normal") === priority) return;
@@ -2644,9 +2674,9 @@ function exportBackup() {
   showToast("Backup exportado.");
 }
 
-// Situação dos envios aos times externos: "Enviado", "Pendente", "Parcial (pendente: ...)" ou "Não se aplica".
+// Situação dos envios aos times externos: "Enviado", "Pendente", "Parcial (pendente: ...)" ou "N/A" (meu time).
 function handoffSituation(task) {
-  if (task.executionType !== "external") return "Não se aplica";
+  if (task.executionType !== "external") return "N/A";
   const teamIds = (task.teamIds || []).filter((id) => teams.some((team) => team.id === id));
   if (!teamIds.length) return "Sem time definido";
   const missing = teamIds.filter((teamId) => !(task.handoffs || []).some((item) => item.teamId === teamId));
@@ -2663,41 +2693,154 @@ function handoffDetails(task) {
   }).join(" | ");
 }
 
-function csvCell(value) {
-  let text = String(value ?? "");
-  // Evita que o Excel interprete o texto como fórmula.
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
+// ---- Exportação da tabela em .xlsx (gerado aqui, sem biblioteca) ----
+// Excel de verdade evita as conversões automáticas que o Excel faz ao abrir CSV (ex.: remover zeros à esquerda):
+// textos ficam como texto, datas como datas e esforço como número.
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
-// Exporta o recorte filtrado da tabela, na ordem da tela, em CSV para o Excel (separador ";" e BOM UTF-8).
-function exportTableCsv() {
+// Monta um .zip sem compressão (método "store"), suficiente para o pacote do .xlsx.
+function buildZip(files) {
+  const encoder = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const data = encoder.encode(file.content);
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(8, 0, true);
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true);
+    local.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(local.buffer), name, data);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true);
+    entry.setUint16(4, 20, true);
+    entry.setUint16(6, 20, true);
+    entry.setUint16(8, 0x0800, true);
+    entry.setUint16(10, 0, true);
+    entry.setUint16(12, dosTime, true);
+    entry.setUint16(14, dosDate, true);
+    entry.setUint32(16, crc, true);
+    entry.setUint32(20, data.length, true);
+    entry.setUint32(24, data.length, true);
+    entry.setUint16(28, name.length, true);
+    entry.setUint32(42, offset, true);
+    central.push(new Uint8Array(entry.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const centralSize = central.reduce((total, chunk) => total + chunk.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+}
+
+function xmlEscape(value) {
+  // Remove caracteres de controle que o XML não aceita.
+  return String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function xlsxColumn(index) {
+  let name = "";
+  for (let value = index + 1; value > 0; value = Math.floor((value - 1) / 26)) name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
+  return name;
+}
+
+// Data "AAAA-MM-DD" para o número de série do Excel.
+function excelDateSerial(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return (Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000;
+}
+
+// columns: [{ title, width }]; rows: arrays de células { text } | { date: "AAAA-MM-DD" } | { number }.
+function buildXlsx(sheetName, columns, rows) {
+  const cell = (value, rowIndex, columnIndex) => {
+    const ref = `${xlsxColumn(columnIndex)}${rowIndex}`;
+    if (value?.date) return `<c r="${ref}" s="2"><v>${excelDateSerial(value.date)}</v></c>`;
+    if (typeof value?.number === "number") return `<c r="${ref}"><v>${value.number}</v></c>`;
+    const text = value?.text ?? "";
+    if (text === "") return "";
+    return `<c r="${ref}" t="inlineStr"${rowIndex === 1 ? ' s="1"' : ""}><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
+  };
+  const allRows = [columns.map((column) => ({ text: column.title })), ...rows];
+  const lastRef = `${xlsxColumn(columns.length - 1)}${allRows.length}`;
+  const sheetData = allRows.map((row, index) => `<row r="${index + 1}">${row.map((value, columnIndex) => cell(value, index + 1, columnIndex)).join("")}</row>`).join("");
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${columns.map((column, index) => `<col min="${index + 1}" max="${index + 1}" width="${column.width}" customWidth="1"/>`).join("")}</cols><sheetData>${sheetData}</sheetData><autoFilter ref="A1:${lastRef}"/></worksheet>`;
+  const safeSheetName = xmlEscape(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+  return buildZip([
+    { name: "[Content_Types].xml", content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
+    { name: "_rels/.rels", content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: "xl/workbook.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${safeSheetName}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${safeSheetName.replace(/'/g, "''")}'!$A$1:$${xlsxColumn(columns.length - 1)}$${allRows.length}</definedName></definedNames></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "xl/styles.xml", content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
+    { name: "xl/worksheets/sheet1.xml", content: sheet },
+  ]);
+}
+
+// Exporta o recorte filtrado da tabela, na ordem da tela, em .xlsx.
+function exportTableXlsx() {
   const list = filteredTasks();
   if (!list.length) {
     showToast("Nenhuma atividade para exportar no filtro atual.");
     return;
   }
-  const header = ["Atividade", "Projeto", "Entregável", "Fase", "Time", "Envio ao time externo", "Envios registrados", "Pessoas", "Início", "Fim", "Status", "Prioridade", "Esforço (h)"];
-  const lines = list.map((task) => {
+  const columns = [
+    { title: "Atividade", width: 40 }, { title: "Projeto", width: 24 }, { title: "Entregável", width: 24 }, { title: "Fase", width: 18 },
+    { title: "Time", width: 20 }, { title: "Envio ao time externo", width: 24 }, { title: "Envios registrados", width: 50 }, { title: "Pessoas", width: 24 },
+    { title: "Início", width: 12 }, { title: "Fim", width: 12 }, { title: "Status", width: 14 }, { title: "Prioridade", width: 12 }, { title: "Esforço (h)", width: 12 },
+  ];
+  const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || "");
+  const rows = list.map((task) => {
     const linkedProjects = (task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name).filter(Boolean);
+    const effort = Number(task.effort);
     return [
-      task.name,
-      [task.project, ...linkedProjects].filter(Boolean).join(", "),
-      taskDeliverableNames(task).join(", "),
-      [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))].join(", "),
-      getTaskTeamNames(task).join(", "),
-      handoffSituation(task),
-      handoffDetails(task),
-      task.executionType === "external" ? "" : (task.people || []).join(", "),
-      task.start ? fullDateLabel(task.start) : "",
-      task.end ? fullDateLabel(task.end) : "",
-      task.status,
-      task.priority || "Normal",
-      task.effort && Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : "",
-    ].map(csvCell).join(";");
+      { text: task.name },
+      { text: [task.project, ...linkedProjects].filter(Boolean).join(", ") },
+      { text: taskDeliverableNames(task).join(", ") },
+      { text: [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))].join(", ") },
+      { text: getTaskTeamNames(task).join(", ") },
+      { text: handoffSituation(task) },
+      { text: handoffDetails(task) },
+      { text: task.executionType === "external" ? "" : (task.people || []).join(", ") },
+      isDate(task.start) ? { date: task.start } : { text: "" },
+      isDate(task.end) ? { date: task.end } : { text: "" },
+      { text: task.status },
+      { text: task.priority || "Normal" },
+      task.effort && Number.isFinite(effort) ? { number: effort } : { text: "" },
+    ];
   });
-  const csv = `\ufeff${[header.map(csvCell).join(";"), ...lines].join("\r\n")}\r\n`;
-  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `tabela-do-time-${localDateValue()}.csv`);
+  downloadBlob(buildXlsx("Tabela do time", columns, rows), `tabela-do-time-${localDateValue()}.xlsx`);
   showToast(`Tabela exportada: ${list.length} ${list.length === 1 ? "atividade" : "atividades"}.`);
 }
 
@@ -2788,7 +2931,7 @@ window.cPlanner?.onUpdateDownloaded?.(async (version) => {
 });
 document.querySelector("#add-task-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#empty-add-button").addEventListener("click", () => openTaskDialog());
-document.querySelector("#export-button").addEventListener("click", exportTableCsv);
+document.querySelector("#export-button").addEventListener("click", exportTableXlsx);
 document.querySelector("#quick-backup").addEventListener("click", exportBackup);
 document.querySelector("#close-dialog").addEventListener("click", () => elements.dialog.close());
 document.querySelector("#cancel-dialog").addEventListener("click", () => {
@@ -2950,6 +3093,11 @@ filterPopoverElement.addEventListener("change", (event) => {
     if (input.checked) values.add(input.dataset.multiValue);
     else values.delete(input.dataset.multiValue);
     multiFilters[filterPopover.field] = [...values];
+  } else if (input.matches("[data-people-value]") && filterPopover?.field === "inline") {
+    const { taskId } = filterPopover;
+    handleQuickTaskPeopleChange(taskId, input.dataset.peopleValue, input.checked);
+    if (!filteredTasks().some((task) => task.id === taskId)) showToast("Pessoas alocadas atualizadas. A atividade não aparece no filtro atual.");
+    return;
   } else if (input.matches("[data-due-date]")) {
     const from = filterPopoverElement.querySelector('[data-due-date="from"]').value;
     const to = filterPopoverElement.querySelector('[data-due-date="to"]').value;

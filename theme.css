@@ -394,3 +394,8 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .priority-pill.pill-button:hover,.priority-pill.pill-button:focus-visible { border-color: #cfd8d3; outline: 0; background: #f4f7f5; }
 .inline-option { display: flex; align-items: center; justify-content: space-between; }
 .inline-option .status-pill,.inline-option .priority-pill { font-size: 10px; }
+.assignee-button { display: block; width: 100%; min-height: 26px; padding: 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.assignee-button:hover,.assignee-button:focus-visible { border-color: #cfd8d3; outline: 0; background: #f4f7f5; }
+.assignee-add { color: #a0aaa3; font-size: 9px; }
+.assignee-button:hover .assignee-add,.assignee-button:focus-visible .assignee-add { color: #17677a; }
+.inactive-note { color: #9aa49c; font-size: 9px; }
