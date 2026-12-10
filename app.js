@@ -3001,10 +3001,28 @@ function showToast(message) {
 
 document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
 window.cPlanner?.onUpdateStatus((message) => showToast(message));
-window.cPlanner?.onUpdateDownloaded?.(async (version) => {
-  const restart = await askConfirm("Atualização pronta", `A versão ${version} foi baixada. Reinicie o C_Planner para instalá-la.`, { confirmLabel: "Reiniciar agora", cancelLabel: "Depois" });
-  if (restart) window.cPlanner.installUpdate();
-});
+// Estado da atualização vindo do processo principal: camada "Atualizando…" durante a instalação
+// e aviso único (por versão) quando uma versão nova termina de baixar em segundo plano.
+const handledUpdateVersions = new Set();
+function handleUpdateState(state) {
+  if (!state) return;
+  const overlay = document.querySelector("#update-overlay");
+  const installing = state.status === "applying" || state.status === "installing";
+  if (installing) {
+    document.querySelector("#update-overlay-title").textContent = state.version ? `Atualizando o C_Planner para a versão ${state.version}` : "Atualizando o C_Planner";
+    document.querySelector("#update-overlay-message").textContent = state.status === "installing" ? "Criando o backup dos dados e instalando a nova versão…" : "Preparando a nova versão…";
+    if (state.version) handledUpdateVersions.add(state.version);
+    if (!overlay.matches(":popover-open")) overlay.showPopover();
+    return;
+  }
+  if (overlay.matches(":popover-open")) overlay.hidePopover();
+  if (state.status !== "downloaded" || !state.version || handledUpdateVersions.has(state.version)) return;
+  handledUpdateVersions.add(state.version);
+  askConfirm("Atualização pronta", `A versão ${state.version} foi baixada e será instalada na próxima vez que você abrir o C_Planner.`, { confirmLabel: "Reiniciar agora", cancelLabel: "Depois" })
+    .then((restart) => { if (restart) window.cPlanner.installUpdate(); });
+}
+window.cPlanner?.onUpdateState?.(handleUpdateState);
+window.cPlanner?.getUpdateState?.().then(handleUpdateState);
 document.querySelector("#add-task-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#empty-add-button").addEventListener("click", () => openTaskDialog());
 document.querySelector("#export-button").addEventListener("click", exportTableXlsx);

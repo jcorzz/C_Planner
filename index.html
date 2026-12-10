@@ -283,6 +283,15 @@
     <input id="backup-file" type="file" accept="application/json,.json" hidden />
     <input id="ics-file" type="file" accept=".ics,text/calendar" hidden />
     <div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
+    <div class="update-overlay" id="update-overlay" popover="manual" role="status" aria-live="polite">
+      <div class="update-overlay-card">
+        <img class="update-overlay-icon" src="./c-planner-icon.svg" alt="" />
+        <h2 id="update-overlay-title">Atualizando o C_Planner</h2>
+        <p id="update-overlay-message">Preparando a nova versão…</p>
+        <div class="update-overlay-progress" aria-hidden="true"><span></span></div>
+        <small>Seus dados são copiados para um backup antes da instalação. O C_Planner será reaberto automaticamente.</small>
+      </div>
+    </div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
