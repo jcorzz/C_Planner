@@ -230,6 +230,15 @@ function buildLayout(nodes, edges) {
   }));
 }
 
+// O registro de roteadores do X6 é global: cada fluxograma (projeto, workflow) informa o seu
+// cálculo de trajeto, e o roteador usa o do grafo a que a linha pertence.
+const corridorRouters = new WeakMap();
+Graph.registerRouter("corridor", (vertices, args, edgeView) => {
+  if (vertices.length) return vertices;
+  const route = corridorRouters.get(edgeView.graph);
+  return route ? route(edgeView.cell) : vertices;
+}, true);
+
 export function createFlowchart(container, callbacks) {
   let currentEdges = [];
   let currentNodes = [];
@@ -326,10 +335,6 @@ export function createFlowchart(container, callbacks) {
     return route;
   }
 
-  Graph.registerRouter("corridor", (vertices, args, edgeView) => {
-    if (vertices.length) return vertices;
-    return dedupePoints(offsetRoute(edgeView.cell, baseRoute(edgeView.cell)));
-  }, true);
 
   function rerouteAll() {
     routeCache.clear();
@@ -763,6 +768,8 @@ export function createFlowchart(container, callbacks) {
       hasInitializedView = true;
     }
   }
+
+  corridorRouters.set(graph, (edge) => dedupePoints(offsetRoute(edge, baseRoute(edge))));
 
   // O X6 traz a linha para frente durante o arrasto; mantém sempre abaixo dos cards.
   graph.on("edge:change:zIndex", ({ edge, current }) => {
