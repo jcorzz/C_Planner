@@ -1789,14 +1789,15 @@ function updateTaskExecutionFields() {
 
 let handoffDraft = [];
 
-// Indicador da aba Envios: times selecionados que já têm envio registrado (mesmo critério do filtro "Envio pendente")
+// Indicador da aba Envios: quantidade de envios registrados; fica em destaque se algum time ainda não tem envio (mesmo critério do filtro "Envio pendente")
 function updateHandoffCount() {
   const teamIds = selectedTaskTeamIds();
-  const sent = teamIds.filter((teamId) => handoffDraft.some((item) => item.teamId === teamId && (item.reference.trim() || item.note.trim()))).length;
+  const registered = handoffDraft.filter((item) => teamIds.includes(item.teamId) && (item.reference.trim() || item.note.trim()));
+  const pending = teamIds.some((teamId) => !registered.some((item) => item.teamId === teamId));
   const badge = document.querySelector("#task-handoff-count");
-  badge.textContent = `${sent}/${teamIds.length}`;
-  badge.classList.toggle("is-pending", sent < teamIds.length);
-  badge.title = sent < teamIds.length ? "Há time sem envio registrado" : "";
+  badge.textContent = String(registered.length);
+  badge.classList.toggle("is-pending", pending);
+  badge.title = pending ? "Há time sem envio registrado" : "";
 }
 
 function selectedTaskTeamIds() {
