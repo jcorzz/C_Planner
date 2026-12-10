@@ -26,6 +26,7 @@ let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
 let notificationSettings = normalizeNotificationSettings(loadStoredValue(NOTIFICATION_SETTINGS_KEY, null));
 let currentView = "team";
+let viewBeforeChangelog = "team";
 let peopleTab = "people";
 const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
@@ -1396,7 +1397,9 @@ function renderChangelog() {
     }
     return 0;
   });
-  target.innerHTML = `<div class="changelog-version-strip"><div><span>Versão instalada</span><strong id="installed-version">Consultando...</strong></div></div><div class="changelog-list">${entries.length ? entries.map((entry) => `<article class="changelog-entry"><header><h2>v${escapeHtml(entry.version)}</h2>${entry.date ? `<time datetime="${escapeHtml(entry.date)}">${escapeHtml(new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date(`${entry.date}T12:00:00`)))}</time>` : ""}</header><ul>${(entry.changes || []).map((change) => `<li>${escapeHtml(change)}</li>`).join("")}</ul></article>`).join("") : '<p class="changelog-empty">Ainda não há alterações publicadas. As próximas versões aparecerão aqui.</p>'}</div>`;
+  target.innerHTML = `<div class="changelog-version-strip"><div><span>Versão instalada</span><strong id="installed-version">Consultando...</strong></div><div class="changelog-update-strip hidden" id="changelog-update-strip"><div><span>Atualização pronta</span><p>Versão <strong data-update-version></strong> baixada: será instalada na próxima vez que você abrir o C_Planner.</p></div><button class="button button-primary" type="button" id="changelog-update-restart">Reiniciar agora</button></div></div><div class="changelog-list">${entries.length ? entries.map((entry) => `<article class="changelog-entry"><header><h2>v${escapeHtml(entry.version)}</h2>${entry.date ? `<time datetime="${escapeHtml(entry.date)}">${escapeHtml(new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date(`${entry.date}T12:00:00`)))}</time>` : ""}</header><ul>${(entry.changes || []).map((change) => `<li>${escapeHtml(change)}</li>`).join("")}</ul></article>`).join("") : '<p class="changelog-empty">Ainda não há alterações publicadas. As próximas versões aparecerão aqui.</p>'}</div>`;
+  target.querySelector("#changelog-update-restart").addEventListener("click", restartToUpdate);
+  renderUpdateIndicator();
   const installedVersion = document.querySelector("#installed-version");
   if (!window.cPlanner?.getInstalledVersion) {
     installedVersion.textContent = `v${APP_VERSION}`;
@@ -1623,6 +1626,7 @@ function handleShareSave(event) {
 }
 
 function setView(view) {
+  if (view === "changelog" && currentView !== "changelog") viewBeforeChangelog = currentView;
   currentView = view;
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.querySelectorAll(".page-section").forEach((section) => section.classList.add("hidden"));
@@ -3001,11 +3005,47 @@ function showToast(message) {
 
 document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
 window.cPlanner?.onUpdateStatus((message) => showToast(message));
-// Estado da atualização vindo do processo principal: camada "Atualizando…" durante a instalação
-// e aviso único (por versão) quando uma versão nova termina de baixar em segundo plano.
+// Estado da atualização vindo do processo principal: camada "Atualizando…" durante a instalação,
+// aviso rápido único (por versão) quando uma versão nova termina de baixar em segundo plano
+// e indicador no botão do changelog enquanto houver versão pendente.
+const RESTORE_VIEW_KEY = "planner.team.restore-view.v1";
 const handledUpdateVersions = new Set();
+let latestUpdateState = { status: "idle", version: null };
+
+function pendingUpdateVersion() {
+  return latestUpdateState.status === "downloaded" ? latestUpdateState.version : null;
+}
+
+function renderUpdateIndicator() {
+  const button = document.querySelector("#changelog-button");
+  const version = pendingUpdateVersion();
+  button.classList.toggle("has-update", Boolean(version));
+  button.title = version ? `Atualização ${version} pronta: será instalada na próxima abertura` : "Changelog";
+  button.setAttribute("aria-label", version ? `Abrir changelog. Atualização ${version} pronta: será instalada na próxima abertura` : "Abrir changelog");
+  const strip = document.querySelector("#changelog-update-strip");
+  if (strip) {
+    strip.classList.toggle("hidden", !version);
+    strip.querySelector("[data-update-version]").textContent = version || "";
+  }
+}
+
+function restartToUpdate() {
+  if (!pendingUpdateVersion()) return;
+  if (document.querySelector("dialog[open]")) {
+    showToast("Salve ou feche o cadastro aberto antes de reiniciar.");
+    return;
+  }
+  // Guarda a tela em que o usuário estava antes de abrir o changelog, para reabrir nela depois da atualização
+  const view = currentView === "changelog" ? viewBeforeChangelog : currentView;
+  localStorage.setItem(RESTORE_VIEW_KEY, JSON.stringify({ view, flowProjectId: selectedFlowProjectId }));
+  window.cPlanner.installUpdate();
+}
+
 function handleUpdateState(state) {
   if (!state) return;
+  const previousStatus = latestUpdateState.status;
+  latestUpdateState = state;
+  renderUpdateIndicator();
   const overlay = document.querySelector("#update-overlay");
   const installing = state.status === "applying" || state.status === "installing";
   if (installing) {
@@ -3016,10 +3056,11 @@ function handleUpdateState(state) {
     return;
   }
   if (overlay.matches(":popover-open")) overlay.hidePopover();
+  // A instalação não aconteceu (ex.: falha no backup): não reabrir na tela guardada
+  if (previousStatus === "installing") localStorage.removeItem(RESTORE_VIEW_KEY);
   if (state.status !== "downloaded" || !state.version || handledUpdateVersions.has(state.version)) return;
   handledUpdateVersions.add(state.version);
-  askConfirm("Atualização pronta", `A versão ${state.version} foi baixada e será instalada na próxima vez que você abrir o C_Planner.`, { confirmLabel: "Reiniciar agora", cancelLabel: "Depois" })
-    .then((restart) => { if (restart) window.cPlanner.installUpdate(); });
+  showToast(`Versão ${state.version} baixada. Será instalada na próxima vez que você abrir o C_Planner.`);
 }
 window.cPlanner?.onUpdateState?.(handleUpdateState);
 window.cPlanner?.getUpdateState?.().then(handleUpdateState);
@@ -3349,4 +3390,18 @@ flowchart = createFlowchart(flowContainer, {
 
 renderMetrics();
 renderTable();
+
+// Depois de "Reiniciar agora" para atualizar, reabre na tela (e no projeto do fluxograma) em que o usuário estava
+(() => {
+  const saved = localStorage.getItem(RESTORE_VIEW_KEY);
+  if (saved === null) return;
+  localStorage.removeItem(RESTORE_VIEW_KEY);
+  try {
+    const { view, flowProjectId } = JSON.parse(saved);
+    if (typeof flowProjectId === "string" && projects.some((project) => project.id === flowProjectId)) selectedFlowProjectId = flowProjectId;
+    if (typeof view === "string" && view !== "team" && document.querySelector(`#${view}-view`)) setView(view);
+  } catch {
+    // Valor inválido: abre na tela inicial
+  }
+})();
 document.querySelector('#export-project-pdf').addEventListener('click', () => exportProjectPdf(document.querySelector('#project-id').value));

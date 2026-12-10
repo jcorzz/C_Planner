@@ -246,7 +246,17 @@ async function installDownloadedUpdate() {
 
 async function checkForUpdates({ manual = false } = {}) {
   if (!updatesEnabled) {
-    if (manual) sendUpdateStatus("A busca de atualizações só funciona no aplicativo instalado.");
+    if (!manual) return;
+    if (testBuild && updateState.status === "idle") {
+      // Simulação só na versão portátil de teste: finge uma versão baixada para testar aviso e indicador
+      setUpdateState({ status: "downloaded", version: "0.0.0-teste", simulated: true });
+      return;
+    }
+    if (testBuild && updateState.simulated) {
+      sendUpdateStatus(`Simulação: a versão ${updateState.version} já foi baixada e será instalada na próxima vez que você abrir o C_Planner.`);
+      return;
+    }
+    sendUpdateStatus("A busca de atualizações só funciona no aplicativo instalado.");
     return;
   }
   if (updateState.status === "downloaded") {
@@ -336,6 +346,12 @@ ipcMain.handle("app:get-update-state", () => updateState);
 
 ipcMain.handle("app:install-update", async () => {
   if (updateState.status !== "downloaded") return;
+  if (updateState.simulated) {
+    // Simulação da versão de teste: nada é instalado; só recarrega a tela, como faria o reinício
+    updateState = { status: "idle", version: null };
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+    return;
+  }
   await installDownloadedUpdate();
 });
 

@@ -414,3 +414,10 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .update-overlay-progress span { position: absolute; top: 0; left: -40%; width: 40%; height: 100%; border-radius: 4px; background: #74c8d4; animation: update-overlay-progress 1.4s ease-in-out infinite; }
 @keyframes update-overlay-progress { to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .update-overlay-progress span { left: 30%; animation: none; } }
+.changelog-version-strip > .changelog-update-strip { display: flex; align-items: center; gap: 16px; margin-left: auto; padding: 10px 14px; border: 1px solid #b9d1d1; border-radius: 8px; background: #e8f2f4; }
+.changelog-update-strip p { margin: 0; color: #34443c; font-size: 11px; }
+.changelog-update-strip p strong { font-size: 11px; }
+.changelog-update-strip > div { display: grid; gap: 4px; }
+.changelog-update-strip span { color: #17677a; font-weight: 600; }
+#changelog-button { position: relative; }
+#changelog-button.has-update::after { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border: 2px solid #fff; border-radius: 50%; background: #2a8798; }
