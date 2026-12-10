@@ -12,6 +12,7 @@ const TEAMS_KEY = "planner.team.teams.v1";
 const GRAPH_EDGES_KEY = "planner.team.graph-edges.v1";
 const GRAPH_POSITIONS_KEY = "planner.team.graph-positions.v1";
 const NOTIFICATION_SETTINGS_KEY = "planner.team.notification-settings.v1";
+const WORKFLOWS_KEY = "planner.team.workflows.v1";
 const NOTIFICATION_MAX_DAYS = 30;
 const BACKLOG_PHASE = "Backlog";
 const statuses = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
@@ -24,6 +25,7 @@ let deliverables = loadJson(DELIVERABLES_KEY, []);
 let teams = loadJson(TEAMS_KEY, []);
 let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
+let workflows = loadJson(WORKFLOWS_KEY, []);
 let notificationSettings = normalizeNotificationSettings(loadStoredValue(NOTIFICATION_SETTINGS_KEY, null));
 let currentView = "team";
 let viewBeforeChangelog = "team";
@@ -62,6 +64,12 @@ let projectListFilter = "Ativo";
 let flowchart;
 let selectedFlowProjectId = "";
 let pendingFlowCreation = null;
+let workflowFlowchart;
+let selectedWorkflowId = "";
+let pendingWorkflowCreation = null;
+// O diálogo "O que vamos adicionar?" e o cadastro de atividade servem ao projeto e ao modelo de workflow
+let addTypeContext = "project";
+let taskDialogMode = "task";
 const deliverablesToPosition = new Set();
 let toastTimer;
 
@@ -113,6 +121,7 @@ function saveAll() {
   localStorage.setItem(GRAPH_EDGES_KEY, JSON.stringify(graphEdges));
   localStorage.setItem(GRAPH_POSITIONS_KEY, JSON.stringify(graphPositions));
   localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
+  localStorage.setItem(WORKFLOWS_KEY, JSON.stringify(workflows));
 }
 
 function deriveProjectsFromTasks(sourceTasks = tasks) {
@@ -1412,7 +1421,7 @@ function renderChangelog() {
   });
 }
 
-function addPositionFrom(sourcePosition, direction, sourceId = "") {
+function addPositionFrom(sourcePosition, direction, sourceId = "", occupiedPositions = graphPositions) {
   const nodeWidth = 228;
   const nodeHeight = 118;
   const gap = 90;
@@ -1425,7 +1434,7 @@ function addPositionFrom(sourcePosition, direction, sourceId = "") {
   };
   const offset = offsets[direction] || offsets.right;
   let candidate = { x: Math.max(24, origin.x + offset.x), y: Math.max(24, origin.y + offset.y) };
-  const occupied = Object.entries(graphPositions).filter(([id]) => id !== sourceId).map(([, position]) => position);
+  const occupied = Object.entries(occupiedPositions).filter(([id]) => id !== sourceId).map(([, position]) => position);
   const overlaps = (position) => occupied.some((other) => position.x < other.x + nodeWidth + 24
     && position.x + nodeWidth + 24 > other.x
     && position.y < other.y + nodeHeight + 24
@@ -1550,6 +1559,7 @@ function renderFlowchart() {
 }
 
 function openAddTypeDialog(sourceId, direction, sourcePosition, sourcePhase = "") {
+  addTypeContext = "project";
   pendingFlowCreation = { sourceId, direction, sourcePosition, sourcePhase };
   const isTask = sourceId.startsWith("task:");
   const isDeliverable = sourceId.startsWith("deliverable:");
@@ -1566,6 +1576,7 @@ function openAddTypeDialog(sourceId, direction, sourcePosition, sourcePhase = ""
 }
 
 function chooseNewActivity(relation = "after") {
+  if (addTypeContext === "workflow") return chooseNewWorkflowActivity(relation);
   const project = projects.find((item) => item.id === selectedFlowProjectId);
   if (!project) return showToast("Selecione um projeto para adicionar blocos.");
   const sourceId = pendingFlowCreation?.sourceId || `project:${project.id}`;
@@ -1625,19 +1636,309 @@ function handleShareSave(event) {
   showToast("Bloco existente vinculado sem duplicar a atividade.");
 }
 
+// ---- Workflows: modelos de processo padrão, montados com atividades encadeadas como no fluxograma do projeto ----
+function currentWorkflow() {
+  return workflows.find((item) => item.id === selectedWorkflowId);
+}
+
+function workflowRootId(workflow) {
+  return `project:${workflow.id}`;
+}
+
+function workflowActivityLabel(count) {
+  return `${count} ${count === 1 ? "atividade" : "atividades"}`;
+}
+
+function renderWorkflows() {
+  const sorted = [...workflows].sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  if (!sorted.some((item) => item.id === selectedWorkflowId)) selectedWorkflowId = "";
+  const workflow = currentWorkflow();
+  const select = document.querySelector("#workflow-select");
+  select.innerHTML = sorted.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("");
+  select.value = selectedWorkflowId;
+  document.querySelector("#workflow-picker").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-edit-button").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-layout-button").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-legend").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-canvas").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-empty").classList.toggle("hidden", Boolean(workflow) || sorted.length > 0);
+  const list = document.querySelector("#workflow-list");
+  list.classList.toggle("hidden", Boolean(workflow) || !sorted.length);
+  if (!workflow && sorted.length) {
+    list.innerHTML = `<h2>Escolha um workflow</h2><div class="flow-project-cards">${sorted.map((item) => `<button type="button" class="flow-project-card" data-open-workflow="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${workflowActivityLabel((item.activities || []).length)}</small>${item.description ? `<span class="workflow-card-description">${escapeHtml(item.description)}</span>` : ""}</button>`).join("")}</div>`;
+    list.querySelectorAll("[data-open-workflow]").forEach((button) => button.addEventListener("click", () => {
+      selectedWorkflowId = button.dataset.openWorkflow;
+      renderWorkflows();
+      workflowFlowchart?.resetView();
+    }));
+  }
+  if (!workflow || !workflowFlowchart) return;
+  const rootId = workflowRootId(workflow);
+  const activities = workflow.activities || [];
+  const nodes = [
+    { id: rootId, type: "project", record: { id: workflow.id, name: workflow.name, cardMeta: "WORKFLOW", cardFooter: "INÍCIO DO WORKFLOW" } },
+    ...activities.map((activity) => ({
+      id: `task:${activity.id}`,
+      type: "task",
+      record: {
+        ...activity,
+        recordId: activity.id,
+        visualId: `task:${activity.id}`,
+        teamNames: (activity.teamIds || []).map((teamId) => teams.find((team) => team.id === teamId)?.name).filter(Boolean),
+        cardFill: "#edf4f3",
+        cardFooter: activity.effort ? `MODELO · ${hoursLabel(activity.effort)}` : "MODELO DE ATIVIDADE",
+      },
+    })),
+  ];
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const edges = (workflow.edges || []).filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target));
+  workflowFlowchart.draw({ nodes, edges, positions: workflow.positions || {}, freeLayout: true });
+}
+
+function openWorkflowDialog(id = "") {
+  const workflow = workflows.find((item) => item.id === id);
+  document.querySelector("#workflow-form").reset();
+  document.querySelector("#workflow-id").value = workflow?.id || "";
+  document.querySelector("#workflow-dialog-title").textContent = workflow ? "Editar workflow" : "Novo workflow";
+  document.querySelector("#workflow-name").value = workflow?.name || "";
+  document.querySelector("#workflow-description").value = workflow?.description || "";
+  document.querySelector("#workflow-delete").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-dialog").showModal();
+}
+
+function handleWorkflowSave(event) {
+  event.preventDefault();
+  const id = document.querySelector("#workflow-id").value;
+  const name = document.querySelector("#workflow-name").value.trim();
+  const description = document.querySelector("#workflow-description").value.trim();
+  if (!name) return showToast("Informe o nome do workflow.");
+  if (workflows.some((item) => item.id !== id && item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+    document.querySelector("#workflow-name").focus();
+    return showToast("Já existe um workflow com esse nome.");
+  }
+  const oldWorkflow = workflows.find((item) => item.id === id);
+  if (oldWorkflow) {
+    workflows = workflows.map((item) => item.id === id ? { ...item, name, description, updatedAt: new Date().toISOString() } : item);
+  } else {
+    const workflow = { id: crypto.randomUUID(), name, description, activities: [], edges: [], positions: {}, createdAt: new Date().toISOString() };
+    workflows = [...workflows, workflow];
+    selectedWorkflowId = workflow.id;
+  }
+  saveAll();
+  document.querySelector("#workflow-dialog").close();
+  if (currentView !== "workflows") setView("workflows");
+  else {
+    renderWorkflows();
+    if (!oldWorkflow) workflowFlowchart?.resetView();
+  }
+  showToast(oldWorkflow ? "Workflow atualizado." : "Workflow cadastrado. Use + no bloco do workflow para adicionar a primeira atividade.");
+}
+
+async function deleteWorkflow(id) {
+  const workflow = workflows.find((item) => item.id === id);
+  if (!workflow) return;
+  const count = (workflow.activities || []).length;
+  if (!await askConfirm("Excluir workflow", `Excluir o workflow “${workflow.name}” e ${workflowActivityLabel(count)} do modelo? Atividades já criadas em projetos não são afetadas. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" })) return;
+  workflows = workflows.filter((item) => item.id !== id);
+  if (selectedWorkflowId === id) selectedWorkflowId = "";
+  saveAll();
+  document.querySelector("#workflow-dialog").close();
+  renderWorkflows();
+  showToast("Workflow excluído.");
+}
+
+function updateWorkflow(id, changes) {
+  workflows = workflows.map((item) => item.id === id ? { ...item, ...changes(item), updatedAt: new Date().toISOString() } : item);
+  saveAll();
+}
+
+// Mesmas opções do + do fluxograma do projeto: do bloco do workflow cria uma atividade;
+// de uma atividade, cria a anterior, a posterior ou uma em paralelo
+function openWorkflowAddDialog(sourceId, direction, sourcePosition) {
+  addTypeContext = "workflow";
+  pendingWorkflowCreation = { sourceId, direction, sourcePosition };
+  const isTask = sourceId.startsWith("task:");
+  const first = document.querySelector("#choose-activity-type");
+  const second = document.querySelector("#choose-deliverable-type");
+  document.querySelector("#add-type-direction").textContent = isTask ? "Escolha a relação com esta atividade." : "Adicione uma atividade ao workflow.";
+  first.innerHTML = isTask ? '<span class="add-type-icon">←</span> Atividade anterior' : '<span class="add-type-icon">▣</span> Atividade';
+  first.dataset.action = isTask ? "before" : "after";
+  second.innerHTML = '<span class="add-type-icon">→</span> Atividade posterior';
+  second.dataset.action = "after";
+  second.hidden = !isTask;
+  document.querySelector("#choose-parallel-type").hidden = !isTask;
+  document.querySelector("#add-type-dialog").showModal();
+}
+
+function chooseNewWorkflowActivity(relation = "after") {
+  const workflow = currentWorkflow();
+  document.querySelector("#add-type-dialog").close();
+  if (!workflow) return showToast("Selecione um workflow para adicionar atividades.");
+  const sourceId = pendingWorkflowCreation?.sourceId || workflowRootId(workflow);
+  const direction = relation === "before" ? "left" : relation === "parallel" ? "down" : "right";
+  pendingWorkflowCreation = { sourceId, direction, sourcePosition: pendingWorkflowCreation?.sourcePosition, relation };
+  openWorkflowActivityDialog();
+}
+
+// Usa o mesmo cadastro da atividade, sem os campos que só existem num projeto real (projeto, entregável, status, datas, envios e histórico)
+function setTaskDialogMode(mode) {
+  taskDialogMode = mode;
+  const template = mode === "workflow";
+  elements.dialog.classList.toggle("is-template", template);
+  document.querySelector("#task-project").required = !template;
+  document.querySelector("#task-dialog-eyebrow").textContent = template ? "MODELO DE WORKFLOW" : "PLANEJAMENTO DO TIME";
+  document.querySelector("#task-tab-schedule").textContent = template ? "Esforço" : "Prazos";
+  document.querySelector("#task-submit").textContent = template ? "Salvar atividade do modelo" : "Salvar atividade";
+}
+
+function openWorkflowActivityDialog(id = "") {
+  const workflow = currentWorkflow();
+  if (!workflow) return;
+  const activity = (workflow.activities || []).find((item) => item.id === id);
+  if (!activity && id) return;
+  if (!activity && !pendingWorkflowCreation) pendingWorkflowCreation = { sourceId: workflowRootId(workflow), direction: "right", relation: "after" };
+  elements.form.reset();
+  setTaskDialogMode("workflow");
+  document.querySelector("#checklist-list").replaceChildren();
+  document.querySelector("#checklist-new-date-chip").refreshDateChip?.();
+  (activity?.checklist || []).forEach((item) => appendChecklistItem({ id: item.id, text: item.text }));
+  refreshTaskOptions("", "");
+  document.querySelector("#task-id").value = activity?.id || "";
+  document.querySelector("#dialog-title").textContent = activity ? "Editar atividade do workflow" : "Nova atividade do workflow";
+  document.querySelector("#task-name").value = activity?.name || "";
+  document.querySelector("#task-execution-type").value = activity?.executionType || "internal";
+  document.querySelector("#task-people").value = activity?.executionType === "external" ? "" : (activity?.people || []).join(", ");
+  renderTaskTeamOptions(activity?.teamIds || []);
+  handoffDraft = [];
+  updateTaskExecutionFields();
+  document.querySelector("#task-priority").value = activity?.priority || "Normal";
+  document.querySelector("#task-effort").value = activity?.effort || "";
+  document.querySelector("#task-description").value = activity?.description || "";
+  updateChecklistCount();
+  setTaskTab("general");
+  elements.dialog.showModal();
+}
+
+function handleWorkflowActivitySave() {
+  const workflow = currentWorkflow();
+  if (!workflow) return;
+  const id = document.querySelector("#task-id").value || crypto.randomUUID();
+  const oldActivity = (workflow.activities || []).find((item) => item.id === id);
+  const executionType = document.querySelector("#task-execution-type").value;
+  const selectedPeople = executionType === "internal" ? splitList(document.querySelector("#task-people").value) : [];
+  const selectedTeamIds = executionType === "external" ? [...document.querySelectorAll("#task-team-options input:checked")].map((input) => input.value) : [];
+  const peopleByName = new Map(people.map((person) => [person.name.toLocaleLowerCase("pt-BR"), person.name]));
+  if (selectedPeople.some((name) => !peopleByName.has(name.toLocaleLowerCase("pt-BR")))) {
+    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people");
+    return;
+  }
+  const newlyAddedInactive = selectedPeople.filter((name) => {
+    const person = people.find((item) => item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
+    return person && !isRegistryActive(person) && !(oldActivity?.people || []).includes(person.name);
+  });
+  if (newlyAddedInactive.length) {
+    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people");
+    return;
+  }
+  if (selectedTeamIds.some((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldActivity?.teamIds || []).includes(teamId))) {
+    showTaskError("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.", "general");
+    return;
+  }
+  if (executionType === "external" && !selectedTeamIds.length) {
+    showTaskError("Selecione pelo menos um time externo responsável.", "general");
+    return;
+  }
+  const activity = {
+    id,
+    name: document.querySelector("#task-name").value.trim(),
+    description: document.querySelector("#task-description").value.trim(),
+    executionType,
+    people: selectedPeople.map((name) => peopleByName.get(name.toLocaleLowerCase("pt-BR"))),
+    teamIds: selectedTeamIds,
+    priority: document.querySelector("#task-priority").value,
+    effort: Number(document.querySelector("#task-effort").value) || 0,
+    checklist: readChecklist().map((item) => ({ id: item.id, text: item.text })),
+  };
+  const nodeId = `task:${id}`;
+  const creation = pendingWorkflowCreation;
+  updateWorkflow(workflow.id, (item) => {
+    const activities = oldActivity ? item.activities.map((entry) => entry.id === id ? activity : entry) : [...(item.activities || []), activity];
+    if (oldActivity) return { activities };
+    // Mesmas regras de ligação do fluxograma do projeto
+    let edges = [...(item.edges || [])];
+    const positions = { ...(item.positions || {}) };
+    const sourceId = creation?.sourceId || workflowRootId(item);
+    const relation = creation?.relation || "after";
+    const addEdge = (edge) => { if (!edges.some((entry) => entry.source === edge.source && entry.target === edge.target)) edges.push(edge); };
+    if (sourceId.startsWith("task:") && relation === "parallel") {
+      // Atividade em paralelo: repete as ligações de entrada e saída da atividade de origem
+      edges.filter((edge) => edge.source === sourceId || edge.target === sourceId)
+        .map(({ vertices, manual, ...edge }) => edge.target === sourceId ? { ...edge, target: nodeId } : { ...edge, source: nodeId })
+        .forEach(addEdge);
+    } else if (sourceId.startsWith("task:") && relation === "before") {
+      addEdge({ source: nodeId, target: sourceId, blocking: false, userCreated: true });
+    } else {
+      // Atividade posterior: entra entre a atividade de origem e as que vinham depois dela
+      if (sourceId.startsWith("task:")) {
+        const successors = edges.filter((edge) => edge.source === sourceId && edge.target.startsWith("task:"));
+        edges = edges.filter((edge) => !successors.includes(edge));
+        successors.forEach(({ vertices, manual, ...edge }) => addEdge({ ...edge, source: nodeId }));
+      }
+      addEdge({ source: sourceId, target: nodeId, blocking: false, userCreated: true });
+    }
+    positions[nodeId] = addPositionFrom(creation?.sourcePosition || positions[sourceId], creation?.direction || "right", sourceId, positions);
+    return { activities, edges, positions };
+  });
+  pendingWorkflowCreation = null;
+  elements.dialog.close();
+  renderWorkflows();
+  if (!oldActivity) organizeWorkflow(false);
+  showToast(oldActivity ? "Atividade do workflow atualizada." : "Atividade adicionada ao workflow.");
+}
+
+// Refaz o layout e redesenha, para as linhas que saem do bloco do workflow acompanharem as novas posições
+function organizeWorkflow(fitView = true) {
+  if (!workflowFlowchart || !currentWorkflow()) return;
+  workflowFlowchart.autoLayout(null, fitView);
+  renderWorkflows();
+}
+
+async function deleteWorkflowActivity(activityId) {
+  const workflow = currentWorkflow();
+  const activity = workflow?.activities?.find((item) => item.id === activityId);
+  if (!activity) return;
+  if (!await askConfirm("Excluir atividade do workflow", `Excluir a atividade “${activity.name}” do workflow? Atividades já criadas em projetos não são afetadas.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" })) return;
+  const nodeId = `task:${activityId}`;
+  updateWorkflow(workflow.id, (item) => {
+    const positions = { ...(item.positions || {}) };
+    delete positions[nodeId];
+    return {
+      activities: item.activities.filter((entry) => entry.id !== activityId),
+      edges: (item.edges || []).filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
+      positions,
+    };
+  });
+  renderWorkflows();
+  showToast("Atividade excluída do workflow.");
+}
+
 function setView(view) {
   if (view === "changelog" && currentView !== "changelog") viewBeforeChangelog = currentView;
   currentView = view;
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.querySelectorAll(".page-section").forEach((section) => section.classList.add("hidden"));
   document.querySelector(`#${view}-view`).classList.remove("hidden");
-  const labels = { flowchart: "Fluxograma", team: "Tabela do time", projects: "Projetos", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog" };
+  const labels = { flowchart: "Fluxograma", team: "Tabela do time", projects: "Projetos", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog", workflows: "Workflows" };
   document.querySelector("#breadcrumb-current").textContent = labels[view];
   if (view === "flowchart") {
     renderFlowchart();
     flowchart?.resetView();
   }
   else if (view === "changelog") renderChangelog();
+  else if (view === "workflows") {
+    renderWorkflows();
+    workflowFlowchart?.resetView();
+  }
   else if (view !== "team") renderSecondary(view);
 }
 
@@ -1673,7 +1974,8 @@ function appendChecklistItem(item = {}) {
 function updateChecklistCount() {
   const items = [...document.querySelectorAll("#checklist-list .checklist-item")];
   const done = items.filter((li) => li.querySelector("[data-check-done]").checked).length;
-  document.querySelector("#task-checklist-count").textContent = items.length ? `${done}/${items.length}` : "0";
+  // No modelo de workflow os itens não são concluídos: mostra só a quantidade
+  document.querySelector("#task-checklist-count").textContent = taskDialogMode === "workflow" ? String(items.length) : items.length ? `${done}/${items.length}` : "0";
 }
 
 function setTaskTab(tab) {
@@ -1734,6 +2036,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   const taskProjectName = task?.project || defaultProject;
   const initialDeliverableId = task?.deliverableId || defaultDeliverableId;
   elements.form.reset();
+  setTaskDialogMode("task");
   document.querySelector("#checklist-list").replaceChildren();
   document.querySelector("#checklist-new-date-chip").refreshDateChip?.();
   (task?.checklist || []).forEach(appendChecklistItem);
@@ -1945,6 +2248,7 @@ function hasGraphPath(startId, targetId, edges) {
 
 function handleTaskSave(event) {
   event.preventDefault();
+  if (taskDialogMode === "workflow") return handleWorkflowActivitySave();
   const id = document.querySelector("#task-id").value || crypto.randomUUID();
   const oldTask = tasks.find((item) => item.id === id);
   const projectName = document.querySelector("#task-project").value.trim();
@@ -2748,7 +3052,7 @@ function splitList(value) {
 }
 
 function exportBackup() {
-  const backup = { format: "plano-de-projetos-backup", version: 7, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, notificationSettings, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, };
+  const backup = { format: "plano-de-projetos-backup", version: 8, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, notificationSettings, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, workflows, };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   downloadBlob(blob, `plano-projetos-backup-${new Date().toISOString().slice(0, 10)}.json`);
   showToast("Backup exportado.");
@@ -2945,6 +3249,7 @@ async function importBackup(file) {
     teams = Array.isArray(backup.teams) ? backup.teams : [];
     graphEdges = Array.isArray(backup.graphEdges) ? backup.graphEdges : [];
     graphPositions = backup.graphPositions && typeof backup.graphPositions === "object" ? backup.graphPositions : {};
+    workflows = Array.isArray(backup.workflows) ? backup.workflows : [];
     notificationSettings = normalizeNotificationSettings(backup.notificationSettings);
     migrateTaskExecution();
     migrateDeliverables();
@@ -2953,6 +3258,7 @@ async function importBackup(file) {
     renderMetrics();
     renderTable();
     if (currentView === "flowchart") renderFlowchart();
+    else if (currentView === "workflows") renderWorkflows();
     else if (currentView !== "team") renderSecondary(currentView);
     showToast("Backup importado com sucesso.");
   } catch {
@@ -3071,9 +3377,14 @@ document.querySelector("#quick-backup").addEventListener("click", exportBackup);
 document.querySelector("#close-dialog").addEventListener("click", () => elements.dialog.close());
 document.querySelector("#cancel-dialog").addEventListener("click", () => {
   pendingFlowCreation = null;
+  pendingWorkflowCreation = null;
   elements.dialog.close();
 });
-elements.dialog.addEventListener("close", () => { pendingFlowCreation = null; });
+elements.dialog.addEventListener("close", () => {
+  pendingFlowCreation = null;
+  pendingWorkflowCreation = null;
+  setTaskDialogMode("task");
+});
 elements.form.addEventListener("submit", handleTaskSave);
 document.querySelector("#task-execution-type").addEventListener("change", async (event) => {
   const isExternal = event.target.value === "external";
@@ -3111,6 +3422,18 @@ document.querySelector("#choose-parallel-type").addEventListener("click", () => 
 document.querySelector("#close-add-type").addEventListener("click", () => {
   document.querySelector("#add-type-dialog").close();
   pendingFlowCreation = null;
+  pendingWorkflowCreation = null;
+});
+document.querySelector("#workflow-form").addEventListener("submit", handleWorkflowSave);
+document.querySelector("#workflow-delete").addEventListener("click", () => deleteWorkflow(document.querySelector("#workflow-id").value));
+document.querySelector("#workflow-new-button").addEventListener("click", () => openWorkflowDialog());
+document.querySelector("#workflow-empty-action").addEventListener("click", () => openWorkflowDialog());
+document.querySelector("#workflow-edit-button").addEventListener("click", () => openWorkflowDialog(selectedWorkflowId));
+document.querySelector("#workflow-layout-button").addEventListener("click", () => organizeWorkflow());
+document.querySelector("#workflow-select").addEventListener("change", (event) => {
+  selectedWorkflowId = event.target.value;
+  renderWorkflows();
+  workflowFlowchart?.resetView();
 });
 const taskPeopleInput = document.querySelector("#task-people");
 taskPeopleInput.addEventListener("focus", updatePeopleSuggestions);
@@ -3385,6 +3708,23 @@ flowchart = createFlowchart(flowContainer, {
   onPositionsChange: (updatedPositions) => {
     graphPositions = { ...graphPositions, ...updatedPositions };
     saveAll();
+  },
+});
+
+workflowFlowchart = createFlowchart(document.querySelector("#workflow-canvas"), {
+  onTaskEdit: (id) => openWorkflowActivityDialog(id),
+  onTaskDelete: (id) => deleteWorkflowActivity(id),
+  onProjectEdit: () => openWorkflowDialog(selectedWorkflowId),
+  onAddBlock: (sourceId, direction, sourcePosition) => openWorkflowAddDialog(sourceId, direction, sourcePosition),
+  onEdgesChange: (updatedEdges) => {
+    const workflow = currentWorkflow();
+    if (!workflow) return;
+    updateWorkflow(workflow.id, () => ({ edges: updatedEdges }));
+  },
+  onPositionsChange: (updatedPositions) => {
+    const workflow = currentWorkflow();
+    if (!workflow) return;
+    updateWorkflow(workflow.id, (item) => ({ positions: { ...(item.positions || {}), ...updatedPositions } }));
   },
 });
 

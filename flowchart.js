@@ -251,7 +251,8 @@ export function createFlowchart(container, callbacks) {
 
   function openStatusMenu(node, event) {
     const record = currentNodes.find((item) => item.id === node.id)?.record;
-    if (node.getData()?.type !== "task" || !record) return;
+    // Fluxogramas sem status (ex.: modelo de workflow) não têm menu de status
+    if (node.getData()?.type !== "task" || !record || !callbacks.onTaskStatusChange) return;
     event.preventDefault();
     event.stopPropagation();
     statusMenu.replaceChildren(...TASK_STATUSES.map((status) => {
@@ -478,7 +479,7 @@ export function createFlowchart(container, callbacks) {
     })).filter((edge) => edge.source && edge.target);
     const taskById = new Map(currentNodes.filter((node) => node.type === "task").map((node) => [node.id, node.record]));
     for (const node of currentNodes.filter((item) => item.type === "task")) {
-      graph.getCellById(node.id)?.attr("body/fill", taskFill(node.record, currentEdges, taskById));
+      graph.getCellById(node.id)?.attr("body/fill", node.record.cardFill || taskFill(node.record, currentEdges, taskById));
     }
     callbacks.onEdgesChange([...uniqueEdges.values()]);
   }
@@ -520,7 +521,8 @@ export function createFlowchart(container, callbacks) {
     const isProject = node.type === "project";
     const isDeliverable = node.type === "deliverable";
     const isCompleted = isDeliverable && Boolean(node.record.completed);
-    const fill = isProject ? "#cfe4e8" : isDeliverable ? (isCompleted ? "#cfe9d4" : "#d9e8e9") : taskFill(node.record, currentEdges, new Map(currentNodes.filter((item) => item.type === "task").map((item) => [item.id, item.record])));
+    // cardFill, cardMeta e cardFooter permitem textos e cores próprios (ex.: blocos de um workflow)
+    const fill = node.record.cardFill ? node.record.cardFill : isProject ? "#cfe4e8" : isDeliverable ? (isCompleted ? "#cfe9d4" : "#d9e8e9") : taskFill(node.record, currentEdges, new Map(currentNodes.filter((item) => item.type === "task").map((item) => [item.id, item.record])));
     const priority = node.record.priority || "Normal";
     const assignee = initials(node.record.people || []);
     const externalTeams = (node.record.teamNames || []).map((name) => name.length > 12 ? `${name.slice(0, 11)}…` : name);
@@ -528,9 +530,9 @@ export function createFlowchart(container, callbacks) {
     const teamLabel = externalTeams.length > 1 ? `${externalTeams[0]} +${externalTeams.length - 1}` : externalTeams[0];
     const sharedEdgeCount = currentEdges.filter((edge) => edge.source === node.id && edge.target.startsWith("deliverable:")).length;
     const isShared = !isDeliverable && ((node.record.projectLinks || []).length > 0 || sharedEdgeCount > 1 || (node.record.sharedDeliverableIds || []).length > 0);
-    const due = isProject ? "INÍCIO DO PLANO" : isDeliverable ? (isCompleted ? `✓ CONCLUÍDO ${(node.record.completedAt || "").split("-").reverse().join("/")}` : "ENTREGÁVEL") : (node.record.end ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${node.record.end}T12:00:00`)).replace(" de ", "/").replace(".", "") : "Sem data");
+    const due = node.record.cardFooter ? node.record.cardFooter : isProject ? "INÍCIO DO PLANO" : isDeliverable ? (isCompleted ? `✓ CONCLUÍDO ${(node.record.completedAt || "").split("-").reverse().join("/")}` : "ENTREGÁVEL") : (node.record.end ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${node.record.end}T12:00:00`)).replace(" de ", "/").replace(".", "") : "Sem data");
     const title = wrapNodeTitle(node.record.name);
-    const meta = isProject ? "PROJETO" : isDeliverable ? "ALVO DE ENTREGA" : isExternal ? `TIME · ${teamLabel || "Sem atribuição"}   ◆ ${priority}` : `${assignee ? `♙ ${assignee}` : "♙ Sem responsável"}   ◆ ${priority}${isShared ? " · COMPARTILHADO" : ""}`;
+    const meta = node.record.cardMeta ? node.record.cardMeta : isProject ? "PROJETO" : isDeliverable ? "ALVO DE ENTREGA" : isExternal ? `TIME · ${teamLabel || "Sem atribuição"}   ◆ ${priority}` : `${assignee ? `♙ ${assignee}` : "♙ Sem responsável"}   ◆ ${priority}${isShared ? " · COMPARTILHADO" : ""}`;
     graph.addNode({
       id: node.id,
       shape: "rect",
@@ -716,12 +718,15 @@ export function createFlowchart(container, callbacks) {
     }
     if (projectNode) {
       const laneSetHeight = phaseNodes.length ? laneTop - 20 : visibleCanvas.clientHeight;
-      positions[projectNode.id] = { x: 40, y: Math.max(40, (laneSetHeight - NODE_HEIGHT) / 2) };
+      const storedRoot = data.freeLayout ? data.positions?.[projectNode.id] : null;
+      // Sem faixas de fase (layout livre, ex.: workflow) o bloco de origem também guarda a posição
+      positions[projectNode.id] = storedRoot || { x: 40, y: Math.max(40, (laneSetHeight - NODE_HEIGHT) / 2) };
     }
     const automaticPositions = buildLayout(currentNodes.filter((node) => node.type !== "phase"), currentEdges.filter((edge) => edge.relation !== "phase-deliverable"));
     for (const node of currentNodes) {
-      if (positions[node.id] || data.positions?.[node.id]) continue;
-      positions[node.id] = automaticPositions[node.id] || { x: 40, y: 40 };
+      if (positions[node.id]) continue;
+      // Fora das faixas de fase (ex.: workflow) a posição salva é usada diretamente
+      positions[node.id] = data.positions?.[node.id] || automaticPositions[node.id] || { x: 40, y: 40 };
     }
     for (const node of currentNodes) addGraphNode(node, positions[node.id]);
     const projectTaskEdges = currentEdges.filter((edge) => edge.source === projectNode?.id && edge.target.startsWith("task:") && positions[edge.target]);
@@ -901,6 +906,7 @@ export function createFlowchart(container, callbacks) {
     const data = node.getData();
     if (data.type === "task") callbacks.onTaskEdit(data.recordId);
     if (data.type === "deliverable") callbacks.onDeliverableEdit(data.recordId);
+    if (data.type === "project") callbacks.onProjectEdit?.(data.recordId);
   });
 
   const observer = new ResizeObserver(() => graph.resize(container.parentElement.clientWidth, container.parentElement.clientHeight));

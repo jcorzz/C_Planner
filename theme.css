@@ -421,3 +421,9 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .changelog-update-strip span { color: #17677a; font-weight: 600; }
 #changelog-button { position: relative; }
 #changelog-button.has-update::after { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border: 2px solid #fff; border-radius: 50%; background: #2a8798; }
+.task-dialog.is-template [data-real-only] { display: none !important; }
+.task-dialog.is-template .checklist-item .date-chip, .task-dialog.is-template #checklist-new-date-chip, .task-dialog.is-template .checklist-item [data-check-done] { display: none; }
+.workflow-card-description { display: -webkit-box; overflow: hidden; color: #66756c; font-size: 10px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.workflow-legend-note { margin-left: 0; }
+#workflow-delete { margin-right: auto; color: #b65b50; }
+#workflow-delete:hover { border-color: #d9a39c; background: #fbefed; }

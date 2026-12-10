@@ -21,6 +21,7 @@
         <div class="nav-label">ACOMPANHAMENTO</div>
         <nav class="primary-nav" aria-label="Navegação principal">
           <button class="nav-item" data-view="flowchart"><span class="nav-icon">⌘</span><span>Fluxograma</span></button>
+          <button class="nav-item" data-view="workflows"><span class="nav-icon">⇄</span><span>Workflows</span></button>
           <button class="nav-item active" data-view="team"><span class="nav-icon">▤</span><span>Tabela do time</span><kbd>1</kbd></button>
           <button class="nav-item" data-view="projects"><span class="nav-icon">▦</span><span>Projetos</span></button>
           <button class="nav-item" data-view="people"><span class="nav-icon">◎</span><span>Pessoas</span></button>
@@ -80,6 +81,25 @@
             <div id="flow-canvas" class="flow-canvas"></div>
             <div id="flow-project-list" class="flow-project-list hidden"></div>
             <div id="flow-empty" class="flow-empty"><div class="flow-empty-mark">⌘</div><h2 id="flow-empty-title">Selecione ou cadastre um projeto</h2><p id="flow-empty-description">O projeto será o bloco inicial do fluxograma.</p><button class="button button-primary" id="flow-empty-action">＋ Cadastrar projeto</button></div>
+          </div>
+        </section>
+
+        <section class="page-section hidden" id="workflows-view">
+          <div class="page-heading flow-heading">
+            <div class="flow-actions">
+              <label class="flow-project-picker hidden" id="workflow-picker"><span>Workflow</span><select id="workflow-select"></select></label>
+              <button class="button button-secondary hidden" id="workflow-edit-button">Editar workflow</button>
+              <button class="button button-secondary hidden" id="workflow-layout-button" title="Centralizar e enquadrar o fluxograma">Organizar</button>
+              <button class="button button-primary" id="workflow-new-button"><span class="button-symbol">＋</span> Novo workflow</button>
+            </div>
+          </div>
+          <div class="flow-legend hidden" id="workflow-legend">
+            <span class="flow-legend-note workflow-legend-note">Modelo de processo padrão: selecione um bloco e use + para adicionar atividades. Duplo clique edita a atividade ou o workflow.</span>
+          </div>
+          <div class="flow-canvas-wrap workflow-canvas-wrap">
+            <div id="workflow-canvas" class="flow-canvas"></div>
+            <div id="workflow-list" class="flow-project-list hidden"></div>
+            <div id="workflow-empty" class="flow-empty hidden"><div class="flow-empty-mark">⇄</div><h2>Nenhum workflow cadastrado</h2><p>Um workflow é o processo padrão de uma demanda recorrente, montado com atividades encadeadas.</p><button class="button button-primary" id="workflow-empty-action">＋ Cadastrar workflow</button></div>
           </div>
         </section>
 
@@ -160,20 +180,20 @@
 
     <dialog class="task-dialog" id="task-dialog">
       <form id="task-form" method="dialog">
-        <div class="dialog-header"><div><div class="eyebrow">PLANEJAMENTO DO TIME</div><h2 id="dialog-title">Nova atividade</h2></div><button class="dialog-close" type="button" id="close-dialog" aria-label="Fechar">×</button></div>
+        <div class="dialog-header"><div><div class="eyebrow" id="task-dialog-eyebrow">PLANEJAMENTO DO TIME</div><h2 id="dialog-title">Nova atividade</h2></div><button class="dialog-close" type="button" id="close-dialog" aria-label="Fechar">×</button></div>
         <input type="hidden" id="task-id" />
         <div class="project-tabs task-tabs" role="tablist" aria-label="Seções da atividade">
           <button class="project-tab active" type="button" role="tab" id="task-tab-general" data-task-tab="general" aria-selected="true" aria-controls="task-panel-general">Geral</button>
           <button class="project-tab" type="button" role="tab" id="task-tab-schedule" data-task-tab="schedule" aria-selected="false" aria-controls="task-panel-schedule" tabindex="-1">Prazos</button>
-          <button class="project-tab hidden" type="button" role="tab" id="task-tab-handoffs" data-task-tab="handoffs" aria-selected="false" aria-controls="task-panel-handoffs" tabindex="-1">Envios <span class="people-tab-count" id="task-handoff-count">0</span></button>
+          <button class="project-tab hidden" data-real-only type="button" role="tab" id="task-tab-handoffs" data-task-tab="handoffs" aria-selected="false" aria-controls="task-panel-handoffs" tabindex="-1">Envios <span class="people-tab-count" id="task-handoff-count">0</span></button>
           <button class="project-tab" type="button" role="tab" id="task-tab-checklist" data-task-tab="checklist" aria-selected="false" aria-controls="task-panel-checklist" tabindex="-1">Checklist <span class="people-tab-count" id="task-checklist-count">0</span></button>
-          <button class="project-tab" type="button" role="tab" id="task-tab-history" data-task-tab="history" aria-selected="false" aria-controls="task-panel-history" tabindex="-1">Histórico</button>
+          <button class="project-tab" data-real-only type="button" role="tab" id="task-tab-history" data-task-tab="history" aria-selected="false" aria-controls="task-panel-history" tabindex="-1">Histórico</button>
         </div>
         <div class="form-grid task-tab-panel" role="tabpanel" id="task-panel-general" aria-labelledby="task-tab-general">
           <label class="form-field span-two"><span>Nome da atividade <b>*</b></span><input id="task-name" required maxlength="100" placeholder="Ex.: Validar integração do protocolo" /></label>
-          <label class="form-field"><span>Projeto <b>*</b></span><select id="task-project" required></select></label>
-          <label class="form-field"><span>Entregável</span><select id="task-deliverable"></select></label>
-          <label class="form-field"><span>Status</span><select id="task-status"><option>Não iniciada</option><option>Em andamento</option><option>Bloqueada</option><option>Concluída</option><option>Cancelada</option></select></label>
+          <label class="form-field" data-real-only><span>Projeto <b>*</b></span><select id="task-project" required></select></label>
+          <label class="form-field" data-real-only><span>Entregável</span><select id="task-deliverable"></select></label>
+          <label class="form-field" data-real-only><span>Status</span><select id="task-status"><option>Não iniciada</option><option>Em andamento</option><option>Bloqueada</option><option>Concluída</option><option>Cancelada</option></select></label>
           <label class="form-field"><span>Prioridade</span><select id="task-priority"><option>Crítica</option><option>Alta</option><option selected>Normal</option><option>Baixa</option></select></label>
           <label class="form-field span-two"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>
           <div class="form-field span-two" id="task-people-field"><span>Responsáveis</span><div class="people-picker"><input id="task-people" autocomplete="off" aria-autocomplete="list" aria-controls="people-suggestions" aria-expanded="false" placeholder="Opcional; separe mais de um nome por vírgula" /><div class="people-suggestions" id="people-suggestions" role="listbox" aria-label="Pessoas cadastradas" hidden></div></div><small class="field-note">Opcional. Use pessoas cadastradas e separe mais de um nome por vírgula.</small></div>
@@ -181,13 +201,13 @@
           <label class="form-field span-two"><span>Descrição / notas</span><textarea id="task-description" rows="4" placeholder="Contexto importante para a atividade"></textarea></label>
         </div>
         <div class="form-grid task-tab-panel hidden" role="tabpanel" id="task-panel-schedule" aria-labelledby="task-tab-schedule">
-          <div class="task-section-title span-two">Previsto</div>
-          <label class="form-field"><span>Início previsto</span><input id="task-start" type="date" /></label>
-          <label class="form-field"><span>Fim previsto</span><input id="task-end" type="date" /></label>
+          <div class="task-section-title span-two" data-real-only>Previsto</div>
+          <label class="form-field" data-real-only><span>Início previsto</span><input id="task-start" type="date" /></label>
+          <label class="form-field" data-real-only><span>Fim previsto</span><input id="task-end" type="date" /></label>
           <label class="form-field"><span>Esforço previsto (horas)</span><input id="task-effort" type="number" min="0" step="0.5" placeholder="Opcional" /></label>
-          <div class="task-section-title span-two">Realizado <small>Em branco, é preenchido ao salvar com o status “Em andamento” (início) ou “Concluída” (conclusão).</small></div>
-          <label class="form-field"><span>Início real</span><input id="task-actual-start" type="date" /></label>
-          <label class="form-field"><span>Data real de conclusão</span><input id="task-actual-end" type="date" /></label>
+          <div class="task-section-title span-two" data-real-only>Realizado <small>Em branco, é preenchido ao salvar com o status “Em andamento” (início) ou “Concluída” (conclusão).</small></div>
+          <label class="form-field" data-real-only><span>Início real</span><input id="task-actual-start" type="date" /></label>
+          <label class="form-field" data-real-only><span>Data real de conclusão</span><input id="task-actual-end" type="date" /></label>
         </div>
         <div class="form-grid task-tab-panel hidden" role="tabpanel" id="task-panel-handoffs" aria-labelledby="task-tab-handoffs">
           <div class="form-field span-two" id="task-handoffs-field"><span>Envios da demanda</span><div class="handoff-list" id="task-handoff-list"></div><small class="field-note">Registre o ticket, e-mail ou outra referência enviada a cada time.</small></div>
@@ -200,7 +220,7 @@
           <ul class="history-list" id="task-history-list"></ul>
           <p class="deliverable-editor-empty hidden" id="task-history-empty">Nenhum replanejamento registrado.</p>
         </div>
-        <div class="dialog-actions"><button class="button button-secondary" type="button" id="cancel-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar atividade</button></div>
+        <div class="dialog-actions"><button class="button button-secondary" type="button" id="cancel-dialog">Cancelar</button><button class="button button-primary" type="submit" id="task-submit">Salvar atividade</button></div>
       </form>
     </dialog>
     <dialog class="task-dialog entity-dialog" id="project-dialog">
@@ -264,6 +284,17 @@
           <div class="form-field span-two"><span>Formas de envio</span><div class="team-channel-list" id="team-channel-list"></div><p class="field-note" id="team-channel-empty">Nenhuma forma de envio cadastrada.</p><div><button class="button button-secondary action-button" type="button" id="team-channel-add">＋ Adicionar forma</button></div></div>
         </div>
         <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="team-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar time</button></div>
+      </form>
+    </dialog>
+    <dialog class="task-dialog entity-dialog" id="workflow-dialog">
+      <form id="workflow-form" method="dialog">
+        <div class="dialog-header"><div><div class="eyebrow">PROCESSO PADRÃO</div><h2 id="workflow-dialog-title">Novo workflow</h2></div><button class="dialog-close" type="button" data-close-dialog="workflow-dialog" aria-label="Fechar">×</button></div>
+        <input type="hidden" id="workflow-id" />
+        <div class="form-grid">
+          <label class="form-field span-two"><span>Nome <b>*</b></span><input id="workflow-name" required maxlength="80" placeholder="Ex.: Solicitação de cor de botão" /></label>
+          <label class="form-field span-two"><span>Descrição</span><textarea id="workflow-description" rows="4" placeholder="Quando usar este processo e o que ele entrega"></textarea></label>
+        </div>
+        <div class="dialog-actions"><button class="button button-secondary button-danger hidden" type="button" id="workflow-delete">Excluir workflow</button><button class="button button-secondary" type="button" data-cancel-dialog="workflow-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar workflow</button></div>
       </form>
     </dialog>
     <dialog class="task-dialog entity-dialog add-type-dialog" id="add-type-dialog">

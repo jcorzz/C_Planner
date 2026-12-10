@@ -90,6 +90,7 @@ A tela acessada pelo botão de histórico no topo mostra as notas em ordem decre
 - Arraste blocos diretamente; segure Espaço e arraste o canvas para navegar.
 - Use o botão azul “+” ao lado de um bloco para criar a próxima atividade conectada.
 - Reabrir o plano mantém as posições manuais; “Organizar” aplica o layout automático novamente.
+- Workflows: processos padrão de demandas recorrentes, montados num fluxograma próprio com atividades encadeadas pelo “+” (anterior, posterior e em paralelo). As atividades do modelo têm nome, descrição, execução, responsáveis, prioridade, esforço e checklist, sem projeto, entregável, status nem datas. Os workflows entram no backup.
 - Filtros por projeto, pessoa, status e data, além de agrupamento por pessoa.
 - Exportação e importação de backup JSON.
 - Importação de feriados a partir de arquivos `.ics`.
