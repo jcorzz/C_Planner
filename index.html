@@ -190,6 +190,7 @@
           <button class="project-tab" data-real-only type="button" role="tab" id="task-tab-history" data-task-tab="history" aria-selected="false" aria-controls="task-panel-history" tabindex="-1">Histórico</button>
         </div>
         <div class="form-grid task-tab-panel" role="tabpanel" id="task-panel-general" aria-labelledby="task-tab-general">
+          <p class="task-workflow-origin span-two hidden" id="task-workflow-origin" data-real-only></p>
           <label class="form-field span-two"><span>Nome da atividade <b>*</b></span><input id="task-name" required maxlength="100" placeholder="Ex.: Validar integração do protocolo" /></label>
           <label class="form-field" data-real-only><span>Projeto <b>*</b></span><select id="task-project" required></select></label>
           <label class="form-field" data-real-only><span>Entregável</span><select id="task-deliverable"></select></label>
@@ -297,10 +298,22 @@
         <div class="dialog-actions"><button class="button button-secondary button-danger hidden" type="button" id="workflow-delete">Excluir workflow</button><button class="button button-secondary" type="button" data-cancel-dialog="workflow-dialog">Cancelar</button><button class="button button-primary" type="submit">Salvar workflow</button></div>
       </form>
     </dialog>
+    <dialog class="task-dialog entity-dialog" id="apply-workflow-dialog">
+      <form id="apply-workflow-form" method="dialog">
+        <div class="dialog-header"><div><div class="eyebrow">PROCESSO PADRÃO</div><h2>Aplicar workflow</h2></div><button class="dialog-close" type="button" data-close-dialog="apply-workflow-dialog" aria-label="Fechar">×</button></div>
+        <p class="section-description" id="apply-workflow-target"></p>
+        <div class="form-grid">
+          <label class="form-field span-two"><span>Workflow <b>*</b></span><select id="apply-workflow-select" required></select></label>
+          <div class="apply-workflow-summary span-two" id="apply-workflow-summary"></div>
+        </div>
+        <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="apply-workflow-dialog">Cancelar</button><button class="button button-primary" type="submit">Aplicar workflow</button></div>
+      </form>
+    </dialog>
     <dialog class="task-dialog entity-dialog add-type-dialog" id="add-type-dialog">
       <div class="dialog-header"><div><div class="eyebrow">NOVO BLOCO</div><h2>O que vamos adicionar?</h2></div><button class="dialog-close" type="button" id="close-add-type" aria-label="Fechar">×</button></div>
       <p class="section-description" id="add-type-direction">Escolha o tipo do próximo bloco.</p>
       <div class="add-type-options"><button class="button button-secondary" id="choose-activity-type"><span class="add-type-icon">▣</span> Atividade</button><button class="button button-secondary" id="choose-deliverable-type"><span class="add-type-icon">◆</span> Entregável</button><button class="button button-secondary" id="choose-parallel-type" data-action="parallel" hidden><span class="add-type-icon">⇉</span> Atividade em paralelo</button></div>
+      <div class="add-type-options add-type-workflows" id="add-type-workflows" hidden><button class="button button-secondary" id="choose-workflow-before"><span class="add-type-icon">⇄</span> <span data-workflow-label>Workflow anterior</span></button><button class="button button-secondary" id="choose-workflow-after"><span class="add-type-icon">⇄</span> Workflow posterior</button></div>
     </dialog>
     <dialog class="task-dialog entity-dialog" id="share-dialog">
       <form id="share-form" method="dialog">

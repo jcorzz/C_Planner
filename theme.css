@@ -427,3 +427,11 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .workflow-legend-note { margin-left: 0; }
 #workflow-delete { margin-right: auto; color: #b65b50; }
 #workflow-delete:hover { border-color: #d9a39c; background: #fbefed; }
+.add-type-workflows { margin-top: 10px; }
+.add-type-workflows .button { min-height: 58px; }
+.add-type-workflows[hidden] { display: none; }
+.apply-workflow-summary { padding: 12px 14px; border: 1px solid #dfe8e5; border-radius: 6px; color: #4a594e; background: #f7faf9; font-size: 11px; line-height: 1.5; }
+.apply-workflow-summary:empty { display: none; }
+.apply-workflow-summary p { margin: 0 0 8px; color: #66756c; }
+.apply-workflow-summary ol { margin: 6px 0 0; padding-left: 18px; }
+.task-workflow-origin { margin: 0 0 -4px; padding: 7px 10px; border-radius: 5px; background: #e8f2f4; color: #17677a; font-size: 10px; }

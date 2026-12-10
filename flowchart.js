@@ -552,6 +552,8 @@ export function createFlowchart(container, callbacks) {
         teamIndicator: { text: isExternal ? "↗" : "", refX: 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 10, fontWeight: 700, fill: "#17677a" },
         meta: { text: meta, refX: isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 9, fill: "#52645e", textWrap: { width: NODE_WIDTH - (isExternal ? 42 : 28), height: 18, ellipsis: true } },
         priority: { text: isProject || isDeliverable ? "" : priorityIcon(priority), refX: NODE_WIDTH - 23, refY: 54, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: priorityColor(priority) },
+        // cardBadge: marca discreta no canto inferior esquerdo (ex.: ⇄ atividade criada por workflow)
+        badge: { text: node.record.cardBadge || "", refX: 14, refY: 93, textAnchor: "start", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: "#17677a" },
         date: { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
         handle: { x: NODE_WIDTH - 28, y: 6, width: 22, height: 18, rx: 4, ry: 4, fill: "#ffffffb0", stroke: "#9db3ad", strokeWidth: 1, cursor: "move" },
         handleIcon: { text: "⠿", refX: NODE_WIDTH - 17, refY: 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#52645e", cursor: "move", pointerEvents: "none" },
@@ -564,6 +566,7 @@ export function createFlowchart(container, callbacks) {
         { tagName: "text", selector: "teamIndicator" },
         { tagName: "text", selector: "meta" },
         { tagName: "text", selector: "priority" },
+        { tagName: "text", selector: "badge" },
         { tagName: "text", selector: "date" },
         { tagName: "rect", selector: "handle", className: "flow-handle" },
         { tagName: "text", selector: "handleIcon" },
