@@ -1490,7 +1490,7 @@ function renderFlowchart() {
         const phase = deliverable?.phase || BACKLOG_PHASE;
         const phaseIndex = Math.max(0, projectPhases.indexOf(phase));
         const visualId = `task:${task.id}:path:${deliverableId}`;
-        return { id: visualId, type: "task", record: { ...task, cardBadge: task.workflowOrigin ? "⇄" : "", teamNames: getTaskTeamNames(task), visualId, recordId: task.id, phase, phaseIndex, pathDeliverableId: deliverableId } };
+        return { id: visualId, type: "task", record: { ...task, cardBadge: task.workflowOrigin ? "⇄" : "", ...workflowLayoutFields(task.workflowOrigin), teamNames: getTaskTeamNames(task), visualId, recordId: task.id, phase, phaseIndex, pathDeliverableId: deliverableId } };
       });
     }),
   ];
@@ -2033,6 +2033,16 @@ function orderedWorkflowActivities(workflow) {
 }
 
 // Atividades criadas pela mesma aplicação de um workflow, para destacá-las juntas no fluxograma
+// Campos usados pelo fluxograma para agrupar, emoldurar e posicionar os cards de um workflow aplicado
+function workflowLayoutFields(origin) {
+  if (!origin) return {};
+  return {
+    layoutGroup: workflowApplicationKey(origin),
+    layoutIsolated: origin.placement === "parallel" || origin.placement === "deliverable",
+    groupLabel: `⇄ ${origin.workflowName}`,
+  };
+}
+
 function workflowApplicationKey(origin) {
   return origin ? origin.applicationId || `${origin.workflowId}|${origin.appliedAt}` : "";
 }
@@ -2061,6 +2071,8 @@ function applyWorkflowToProject(event) {
   const exits = activities.map((activity) => `task:${activity.id}`).filter((id) => !internal.some((edge) => edge.source === id)).map((id) => idMap.get(id));
   const appliedAt = new Date().toISOString();
   const applicationId = crypto.randomUUID();
+  // Modo de encaixe guardado para o layout: em paralelo e até o entregável ganham faixa própria
+  const placement = application.relation === "deliverable" ? "deliverable" : application.relation !== "before" && applyWorkflowMode() === "parallel" ? "parallel" : "sequence";
   const activePeople = new Map(people.filter(isRegistryActive).map((person) => [person.name, person.name]));
   let removedInactive = false;
   const newTasks = activities.map((activity) => {
@@ -2088,7 +2100,7 @@ function applyWorkflowToProject(event) {
       description: activity.description || "",
       replans: [],
       checklist: (activity.checklist || []).map((item) => ({ id: crypto.randomUUID(), text: item.text, due: "", done: false })),
-      workflowOrigin: { workflowId: workflow.id, workflowName: workflow.name, appliedAt, applicationId },
+      workflowOrigin: { workflowId: workflow.id, workflowName: workflow.name, appliedAt, applicationId, placement },
     };
   });
 
