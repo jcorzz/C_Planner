@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.6.0",
+		"date": "2026-12-10",
+		"changes": [
+			"Fluxograma: nova opção \"Atividade em paralelo\" no + de uma atividade; a nova atividade recebe o mesmo entregável e as mesmas atividades anterior e posterior da atividade de origem.",
+			"Fluxograma: ao criar uma atividade posterior entre duas atividades, ela passa a levar à atividade seguinte (A → B → C), em vez de ligar direto ao entregável.",
+			"Fluxograma: setas com desvio vertical passam pelo meio do espaço entre os cards, e setas lado a lado ficam mais afastadas."
+		]
+	},
+	{
 		"version": "0.5.0",
 		"date": "2026-12-09",
 		"changes": [
