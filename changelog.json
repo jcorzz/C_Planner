@@ -1,5 +1,17 @@
 [
 	{
+		"version": "0.7.0",
+		"date": "2026-12-10",
+		"changes": [
+			"Workflows: novo menu para montar processos padrão de demandas recorrentes num fluxograma próprio, com atividades encadeadas (nome, descrição, execução, responsáveis, prioridade, esforço e checklist). Os workflows entram no backup.",
+			"Fluxograma do projeto: o + oferece \"Workflow até este entregável\", \"Workflow anterior\" e \"Workflow a partir desta atividade\", em sequência ou em paralelo, com escolha de onde o caminho termina. As atividades criadas ficam \"Não iniciada\", sem datas, e mostram o ícone ⇄; clicar no ícone destaca as atividades daquele workflow.",
+			"Fluxograma: ao aplicar workflows e ao clicar em \"Organizar\", workflows em sequência seguem na mesma linha e os em paralelo ou até o entregável ganham uma faixa própria abaixo.",
+			"Fluxograma: ao selecionar um card, as setas que chegam a ele e que saem dele ficam destacadas; setas lado a lado deixam de se cruzar; correção no trajeto das setas criadas manualmente.",
+			"Cadastro de atividade dividido nas abas Geral, Prazos e Envios, com a quantidade de envios registrados.",
+			"Atualizações baixadas em segundo plano e instaladas na próxima abertura, com tela própria do C_Planner; um indicador no ◷ avisa quando há atualização pronta, e o app reabre na mesma tela."
+		]
+	},
+	{
 		"version": "0.6.0",
 		"date": "2026-12-10",
 		"changes": [
