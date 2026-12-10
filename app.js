@@ -1656,13 +1656,45 @@ function appendChecklistItem(item = {}) {
   li.className = "checklist-item";
   li.dataset.id = item.id || crypto.randomUUID();
   li.innerHTML = `<input type="checkbox" data-check-done aria-label="Concluir item" ${item.done ? "checked" : ""} /><input class="checklist-text" data-check-text maxlength="120" aria-label="Item do checklist" value="${escapeHtml(item.text || "")}" /><span class="date-chip"><button class="icon-button date-button" type="button" title="Data combinada (opcional)" aria-label="Data combinada"><span class="date-button-icon">&#128197;</span><span class="date-button-label"></span></button><input type="date" data-check-due tabindex="-1" aria-hidden="true" value="${escapeHtml(item.due || "")}" /></span><button class="icon-button checklist-remove" type="button" aria-label="Remover item">×</button>`;
-  const sync = () => li.classList.toggle("is-done", li.querySelector("[data-check-done]").checked);
+  const sync = () => { li.classList.toggle("is-done", li.querySelector("[data-check-done]").checked); updateChecklistCount(); };
   li.querySelector("[data-check-done]").addEventListener("change", sync);
-  li.querySelector(".checklist-remove").addEventListener("click", () => li.remove());
+  li.querySelector(".checklist-remove").addEventListener("click", () => { li.remove(); updateChecklistCount(); });
   li.querySelector(".checklist-text").addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
   bindDateChip(li.querySelector(".date-chip"));
   sync();
   document.querySelector("#checklist-list").append(li);
+  updateChecklistCount();
+}
+
+function updateChecklistCount() {
+  const items = [...document.querySelectorAll("#checklist-list .checklist-item")];
+  const done = items.filter((li) => li.querySelector("[data-check-done]").checked).length;
+  document.querySelector("#task-checklist-count").textContent = items.length ? `${done}/${items.length}` : "0";
+}
+
+function setTaskTab(tab) {
+  document.querySelectorAll("[data-task-tab]").forEach((button) => {
+    const active = button.dataset.taskTab === tab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+  document.querySelectorAll(".task-tab-panel").forEach((panel) => panel.classList.toggle("hidden", panel.id !== `task-panel-${tab}`));
+}
+
+// Mostra o aviso e leva o usuário à aba do cadastro de atividade onde está o campo a corrigir
+function showTaskError(message, tab, fieldSelector = "") {
+  setTaskTab(tab);
+  if (fieldSelector) document.querySelector(fieldSelector)?.focus();
+  showToast(message);
+}
+
+function renderTaskHistory(task) {
+  document.querySelector("#task-tab-history").classList.toggle("hidden", !task);
+  const replans = [...(task?.replans || [])].reverse();
+  const period = (start, end) => `${formatCompletionDate(start) || "sem início"} → ${formatCompletionDate(end) || "sem fim"}`;
+  document.querySelector("#task-history-empty").classList.toggle("hidden", replans.length > 0);
+  document.querySelector("#task-history-list").innerHTML = replans.map((entry) => `<li class="history-row"><time>${escapeHtml(entry.changedAt ? new Date(entry.changedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—")}</time><span class="history-kind">Datas previstas</span><span>De <strong>${escapeHtml(period(entry.oldStart, entry.oldEnd))}</strong> para <strong>${escapeHtml(period(entry.newStart, entry.newEnd))}</strong></span>${entry.reason ? `<small>${escapeHtml(entry.reason)}</small>` : ""}</li>`).join("");
 }
 
 function readChecklist() {
@@ -1720,6 +1752,9 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#task-effort").value = task?.effort || "";
   document.querySelector("#task-actual-end").value = task?.actualEnd || "";
   document.querySelector("#task-description").value = task?.description || "";
+  renderTaskHistory(task);
+  updateChecklistCount();
+  setTaskTab("general");
   elements.dialog.showModal();
 }
 
@@ -1902,20 +1937,20 @@ function handleTaskSave(event) {
   const unknownPeople = selectedPeople.filter((name) => !peopleByName.has(name.toLocaleLowerCase("pt-BR")));
   const project = projects.find((item) => item.name === projectName);
   if (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)) {
-    showToast("Cadastre ou selecione um projeto ativo antes de salvar a atividade.");
+    showTaskError("Cadastre ou selecione um projeto ativo antes de salvar a atividade.", "general", "#task-project");
     return;
   }
   if (deliverableId && !deliverables.some((item) => item.id === deliverableId && item.projectId === project.id)) {
-    showToast("Selecione um entregável deste projeto.");
+    showTaskError("Selecione um entregável deste projeto.", "general", "#task-deliverable");
     return;
   }
   const chosenDeliverable = deliverables.find((item) => item.id === deliverableId);
   if (deliverableId && deliverableId !== oldTask?.deliverableId && (isDeliverableCompleted(chosenDeliverable) || isDeliverableFrozen(chosenDeliverable))) {
-    showToast(isDeliverableFrozen(chosenDeliverable) ? "A fase deste entregável está congelada e não aceita novas atividades." : "Este entregável está concluído e não aceita novas atividades.");
+    showTaskError(isDeliverableFrozen(chosenDeliverable) ? "A fase deste entregável está congelada e não aceita novas atividades." : "Este entregável está concluído e não aceita novas atividades.", "general", "#task-deliverable");
     return;
   }
   if (unknownPeople.length) {
-    showToast("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.");
+    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "schedule", "#task-people");
     return;
   }
   const newlyAddedInactive = selectedPeople.filter((name) => {
@@ -1923,16 +1958,16 @@ function handleTaskSave(event) {
     return person && !isRegistryActive(person) && !(oldTask?.people || []).includes(person.name);
   });
   if (newlyAddedInactive.length) {
-    showToast(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`);
+    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "schedule", "#task-people");
     return;
   }
   const newlyAddedInactiveTeams = selectedTeamIds.filter((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldTask?.teamIds || []).includes(teamId));
   if (newlyAddedInactiveTeams.length) {
-    showToast("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.");
+    showTaskError("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.", "schedule");
     return;
   }
   if (executionType === "external" && !selectedTeamIds.length) {
-    showToast("Selecione pelo menos um time externo responsável.");
+    showTaskError("Selecione pelo menos um time externo responsável.", "schedule");
     return;
   }
   const assignedPeople = selectedPeople.map((name) => peopleByName.get(name.toLocaleLowerCase("pt-BR")));
@@ -1961,7 +1996,7 @@ function handleTaskSave(event) {
     checklist: readChecklist(),
   };
   if (task.start && task.end && task.end < task.start) {
-    showToast("A data de término precisa ser igual ou posterior à data de início.");
+    showTaskError("A data de término precisa ser igual ou posterior à data de início.", "schedule", "#task-end");
     return;
   }
   if (oldTask && (oldTask.start !== task.start || oldTask.end !== task.end)) {
@@ -1978,13 +2013,13 @@ function handleTaskSave(event) {
   const successorEdges = insertAfter ? graphEdges.filter((edge) => edge.source === sourceId && edge.target.startsWith("task:")) : [];
   const sourceReachesDeliverable = Boolean(deliverableNodeId) && graphEdges.some((edge) => edge.source === sourceId && edge.target === deliverableNodeId);
   if (!oldTask && sourceId.startsWith("deliverable:") && deliverableNodeId !== sourceId) {
-    showToast("Selecione o entregável a partir do qual a atividade foi criada.");
+    showTaskError("Selecione o entregável a partir do qual a atividade foi criada.", "general", "#task-deliverable");
     return;
   }
   const sourceTask = !oldTask && sourceId.startsWith("task:") ? tasks.find((item) => `task:${item.id}` === sourceId) : null;
   const sourceDeliverableIds = sourceTask ? getTaskDeliverableIds(sourceTask).filter((deliverableId) => deliverables.some((item) => item.id === deliverableId && item.projectId === project.id)) : [];
   if (sourceDeliverableIds.length && !sourceDeliverableIds.includes(task.deliverableId)) {
-    showToast("Selecione o mesmo entregável da atividade escolhida.");
+    showTaskError("Selecione o mesmo entregável da atividade escolhida.", "general", "#task-deliverable");
     return;
   }
   const assignmentChanged = oldTask && oldTask.deliverableId !== task.deliverableId;
@@ -2982,6 +3017,8 @@ document.querySelector("#task-execution-type").addEventListener("change", async 
 document.querySelector("#project-form").addEventListener("submit", handleProjectSave);
 document.querySelectorAll("[data-project-tab]").forEach((button) => button.addEventListener("click", () => setProjectTab(button.dataset.projectTab)));
 document.querySelector("#project-name").addEventListener("invalid", () => setProjectTab("info"));
+document.querySelectorAll("[data-task-tab]").forEach((button) => button.addEventListener("click", () => setTaskTab(button.dataset.taskTab)));
+["#task-name", "#task-project"].forEach((selector) => document.querySelector(selector).addEventListener("invalid", () => setTaskTab("general")));
 document.querySelector("#person-form").addEventListener("submit", handlePersonSave);
 document.querySelector("#team-form").addEventListener("submit", handleTeamSave);
 document.querySelector("#team-channel-add").addEventListener("click", () => appendTeamChannelRow());
