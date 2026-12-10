@@ -1953,12 +1953,52 @@ function chooseApplyWorkflow(relation) {
   pendingWorkflowApplication = { projectId: project.id, sourceId, relation, deliverableId };
   const target = relation === "deliverable"
     ? `As atividades do workflow serão criadas até o entregável “${deliverable.name}”.`
-    : `As atividades do workflow serão criadas ${relation === "before" ? "antes" : "depois"} da atividade “${sourceTask?.name || ""}”, no entregável “${deliverable.name}”.`;
+    : `As atividades do workflow serão criadas ${relation === "before" ? "antes" : "a partir"} da atividade “${sourceTask?.name || ""}”, no entregável “${deliverable.name}”.`;
   document.querySelector("#apply-workflow-target").textContent = target;
   const select = document.querySelector("#apply-workflow-select");
   select.innerHTML = available.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("");
-  renderApplyWorkflowSummary();
+  // A partir de uma atividade: em sequência (antes das próximas) ou em paralelo, terminando onde a pessoa escolher
+  const fromTask = relation === "after";
+  document.querySelector("#apply-workflow-mode").classList.toggle("hidden", !fromTask);
+  document.querySelector('[name="apply-workflow-mode"][value="sequence"]').checked = true;
+  if (fromTask) {
+    const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === project.id).map((item) => item.id));
+    const candidates = tasks
+      .filter((task) => `task:${task.id}` !== sourceId && (task.project === project.name || (task.projectLinks || []).includes(project.id)))
+      .filter((task) => getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)))
+      // Só atividades que não criariam ciclo: a escolhida não pode levar de volta à atividade de origem
+      .filter((task) => !hasGraphPath(`task:${task.id}`, sourceId, graphEdges))
+      .sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+    const deliverableName = (task) => deliverables.find((item) => item.id === task.deliverableId)?.name || "";
+    document.querySelector("#apply-workflow-end").innerHTML = `<option value="deliverable:${escapeHtml(deliverable.id)}">Entregável “${escapeHtml(deliverable.name)}”</option>${candidates.length ? `<optgroup label="Atividades do projeto">${candidates.map((task) => `<option value="task:${escapeHtml(task.id)}">${escapeHtml(task.name)}${deliverableName(task) ? ` · ${escapeHtml(deliverableName(task))}` : ""}</option>`).join("")}</optgroup>` : ""}`;
+  }
+  updateApplyWorkflowMode();
   document.querySelector("#apply-workflow-dialog").showModal();
+}
+
+function applyWorkflowMode() {
+  return pendingWorkflowApplication?.relation === "after" ? document.querySelector('[name="apply-workflow-mode"]:checked')?.value || "sequence" : "";
+}
+
+function updateApplyWorkflowMode() {
+  document.querySelector("#apply-workflow-end-field").classList.toggle("hidden", applyWorkflowMode() !== "parallel");
+  renderApplyWorkflowSummary();
+}
+
+// Efeito da ligação nas atividades que já vinham depois da atividade de origem
+function applyWorkflowEffect() {
+  const application = pendingWorkflowApplication;
+  if (application?.relation !== "after") return "";
+  const sourceTask = tasks.find((task) => `task:${task.id}` === application.sourceId);
+  const nextNames = graphEdges.filter((edge) => edge.source === application.sourceId && edge.target.startsWith("task:"))
+    .map((edge) => tasks.find((task) => `task:${task.id}` === edge.target)?.name).filter(Boolean);
+  const quoted = nextNames.map((name) => `“${name}”`).join(", ");
+  if (applyWorkflowMode() === "parallel") {
+    const end = document.querySelector("#apply-workflow-end");
+    const endLabel = end.selectedOptions[0]?.textContent || "";
+    return `${nextNames.length ? `${quoted} ${nextNames.length === 1 ? "continua sendo a próxima" : "continuam sendo as próximas"} de “${sourceTask?.name}”. ` : ""}O workflow começa depois de “${sourceTask?.name}” e, ao terminar, segue para ${endLabel}.`;
+  }
+  return nextNames.length ? `${quoted} ${nextNames.length === 1 ? "passa" : "passam"} a vir depois do workflow.` : `O workflow entra entre “${sourceTask?.name}” e o entregável.`;
 }
 
 function renderApplyWorkflowSummary() {
@@ -1969,7 +2009,8 @@ function renderApplyWorkflowSummary() {
     return;
   }
   const activities = orderedWorkflowActivities(workflow);
-  summary.innerHTML = `${workflow.description ? `<p>${escapeHtml(workflow.description)}</p>` : ""}<strong>${workflowActivityLabel(activities.length)} serão criadas como “Não iniciada”, sem datas:</strong><ol>${activities.map((activity) => `<li>${escapeHtml(activity.name)}</li>`).join("")}</ol>`;
+  const effect = applyWorkflowEffect();
+  summary.innerHTML = `${workflow.description ? `<p>${escapeHtml(workflow.description)}</p>` : ""}<strong>${workflowActivityLabel(activities.length)} serão criadas como “Não iniciada”, sem datas:</strong><ol>${activities.map((activity) => `<li>${escapeHtml(activity.name)}</li>`).join("")}</ol>${effect ? `<p class="apply-workflow-effect">${escapeHtml(effect)}</p>` : ""}`;
 }
 
 // Atividades na ordem do fluxo (das primeiras às últimas), para a prévia
@@ -1991,6 +2032,19 @@ function orderedWorkflowActivities(workflow) {
   return [...activities].sort((first, second) => rank.get(`task:${first.id}`) - rank.get(`task:${second.id}`));
 }
 
+// Atividades criadas pela mesma aplicação de um workflow, para destacá-las juntas no fluxograma
+function workflowApplicationKey(origin) {
+  return origin ? origin.applicationId || `${origin.workflowId}|${origin.appliedAt}` : "";
+}
+
+function workflowApplicationGroup(taskId) {
+  const task = tasks.find((item) => item.id === taskId);
+  const key = workflowApplicationKey(task?.workflowOrigin);
+  if (!key) return null;
+  const related = tasks.filter((item) => workflowApplicationKey(item.workflowOrigin) === key);
+  return { recordIds: related.map((item) => item.id), label: `⇄ ${task.workflowOrigin.workflowName} · ${workflowActivityLabel(related.length)}` };
+}
+
 function applyWorkflowToProject(event) {
   event.preventDefault();
   const application = pendingWorkflowApplication;
@@ -2006,6 +2060,7 @@ function applyWorkflowToProject(event) {
   const entries = activities.map((activity) => `task:${activity.id}`).filter((id) => !internal.some((edge) => edge.target === id)).map((id) => idMap.get(id));
   const exits = activities.map((activity) => `task:${activity.id}`).filter((id) => !internal.some((edge) => edge.source === id)).map((id) => idMap.get(id));
   const appliedAt = new Date().toISOString();
+  const applicationId = crypto.randomUUID();
   const activePeople = new Map(people.filter(isRegistryActive).map((person) => [person.name, person.name]));
   let removedInactive = false;
   const newTasks = activities.map((activity) => {
@@ -2033,7 +2088,7 @@ function applyWorkflowToProject(event) {
       description: activity.description || "",
       replans: [],
       checklist: (activity.checklist || []).map((item) => ({ id: crypto.randomUUID(), text: item.text, due: "", done: false })),
-      workflowOrigin: { workflowId: workflow.id, workflowName: workflow.name, appliedAt },
+      workflowOrigin: { workflowId: workflow.id, workflowName: workflow.name, appliedAt, applicationId },
     };
   });
 
@@ -2046,6 +2101,15 @@ function applyWorkflowToProject(event) {
     exits.forEach((id) => link(id, deliverableNodeId, { relation: "task-deliverable" }));
   } else if (application.relation === "before") {
     exits.forEach((id) => link(id, sourceId));
+  } else if (applyWorkflowMode() === "parallel") {
+    // Em paralelo: as próximas atividades da origem não mudam; o workflow começa nela e termina onde a pessoa escolheu
+    const endId = document.querySelector("#apply-workflow-end").value || deliverableNodeId;
+    if (hasGraphPath(endId, sourceId, edges)) {
+      document.querySelector("#apply-workflow-dialog").close();
+      return showToast("Essa associação criaria um ciclo no fluxograma.");
+    }
+    entries.forEach((id) => link(sourceId, id));
+    exits.forEach((id) => link(id, endId, endId.startsWith("deliverable:") ? { relation: "task-deliverable" } : {}));
   } else {
     // Workflow posterior: entra entre a atividade de origem e as atividades que vinham depois dela
     const successorEdges = edges.filter((edge) => edge.source === sourceId && edge.target.startsWith("task:"));
@@ -3591,6 +3655,8 @@ document.querySelector("#workflow-form").addEventListener("submit", handleWorkfl
 document.querySelector("#choose-workflow-before").addEventListener("click", (event) => chooseApplyWorkflow(event.currentTarget.dataset.relation));
 document.querySelector("#choose-workflow-after").addEventListener("click", () => chooseApplyWorkflow("after"));
 document.querySelector("#apply-workflow-select").addEventListener("change", renderApplyWorkflowSummary);
+document.querySelectorAll('[name="apply-workflow-mode"]').forEach((input) => input.addEventListener("change", updateApplyWorkflowMode));
+document.querySelector("#apply-workflow-end").addEventListener("change", renderApplyWorkflowSummary);
 document.querySelector("#apply-workflow-form").addEventListener("submit", applyWorkflowToProject);
 document.querySelector("#apply-workflow-dialog").addEventListener("close", () => {
   pendingWorkflowApplication = null;
@@ -3853,6 +3919,7 @@ const flowContainer = document.querySelector("#flow-canvas");
 flowchart = createFlowchart(flowContainer, {
   onTaskEdit: (id) => openTaskDialog(id),
   onTaskStatusChange: handleQuickTaskStatusChange,
+  getTaskGroup: workflowApplicationGroup,
   onTaskDelete: (id) => deleteTask(id),
   onDeliverableEdit: (id) => {
     const deliverable = deliverables.find((item) => item.id === id);

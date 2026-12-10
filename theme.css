@@ -435,3 +435,14 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .apply-workflow-summary p { margin: 0 0 8px; color: #66756c; }
 .apply-workflow-summary ol { margin: 6px 0 0; padding-left: 18px; }
 .task-workflow-origin { margin: 0 0 -4px; padding: 7px 10px; border-radius: 5px; background: #e8f2f4; color: #17677a; font-size: 10px; }
+.apply-workflow-mode { margin: 0; padding: 0; border: 0; }
+.apply-workflow-mode legend { margin-bottom: 6px; padding: 0; }
+.apply-workflow-option { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid #dfe6df; border-radius: 6px; background: #fff; cursor: pointer; }
+.apply-workflow-option + .apply-workflow-option { margin-top: 7px; }
+.apply-workflow-option:has(input:checked) { border-color: #5c9aa8; background: #f1f7f8; }
+.apply-workflow-option input[type=radio] { flex: none; width: 15px; height: 15px; min-height: 0; margin: 2px 0 0; padding: 0; border: 0; box-shadow: none; accent-color: #17677a; }
+.apply-workflow-option span { display: grid; gap: 2px; }
+.apply-workflow-option strong { color: #34443c; font-size: 11px; }
+.apply-workflow-option small { color: #7d8881; font-size: 10px; }
+.apply-workflow-summary .apply-workflow-effect { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid #dfe8e5; color: #17677a; }
+.flow-group-label { position: absolute; top: 10px; left: 10px; z-index: 5; padding: 6px 11px; border: 1px solid #b9d1d1; border-radius: 6px; color: #17677a; background: #e8f2f4; font-size: 11px; font-weight: 600; pointer-events: none; }

@@ -304,6 +304,8 @@
         <p class="section-description" id="apply-workflow-target"></p>
         <div class="form-grid">
           <label class="form-field span-two"><span>Workflow <b>*</b></span><select id="apply-workflow-select" required></select></label>
+          <fieldset class="form-field span-two apply-workflow-mode hidden" id="apply-workflow-mode"><legend>Como ligar</legend><label class="apply-workflow-option"><input type="radio" name="apply-workflow-mode" value="sequence" checked /><span><strong>Em sequência</strong><small>O workflow entra antes das próximas atividades.</small></span></label><label class="apply-workflow-option"><input type="radio" name="apply-workflow-mode" value="parallel" /><span><strong>Em paralelo</strong><small>As próximas atividades continuam como estão; o workflow segue num caminho próprio.</small></span></label></fieldset>
+          <label class="form-field span-two hidden" id="apply-workflow-end-field"><span>Ao terminar, segue para</span><select id="apply-workflow-end"></select></label>
           <div class="apply-workflow-summary span-two" id="apply-workflow-summary"></div>
         </div>
         <div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel-dialog="apply-workflow-dialog">Cancelar</button><button class="button button-primary" type="submit">Aplicar workflow</button></div>
@@ -313,7 +315,7 @@
       <div class="dialog-header"><div><div class="eyebrow">NOVO BLOCO</div><h2>O que vamos adicionar?</h2></div><button class="dialog-close" type="button" id="close-add-type" aria-label="Fechar">×</button></div>
       <p class="section-description" id="add-type-direction">Escolha o tipo do próximo bloco.</p>
       <div class="add-type-options"><button class="button button-secondary" id="choose-activity-type"><span class="add-type-icon">▣</span> Atividade</button><button class="button button-secondary" id="choose-deliverable-type"><span class="add-type-icon">◆</span> Entregável</button><button class="button button-secondary" id="choose-parallel-type" data-action="parallel" hidden><span class="add-type-icon">⇉</span> Atividade em paralelo</button></div>
-      <div class="add-type-options add-type-workflows" id="add-type-workflows" hidden><button class="button button-secondary" id="choose-workflow-before"><span class="add-type-icon">⇄</span> <span data-workflow-label>Workflow anterior</span></button><button class="button button-secondary" id="choose-workflow-after"><span class="add-type-icon">⇄</span> Workflow posterior</button></div>
+      <div class="add-type-options add-type-workflows" id="add-type-workflows" hidden><button class="button button-secondary" id="choose-workflow-before"><span class="add-type-icon">⇄</span> <span data-workflow-label>Workflow anterior</span></button><button class="button button-secondary" id="choose-workflow-after"><span class="add-type-icon">⇄</span> Workflow a partir desta atividade</button></div>
     </dialog>
     <dialog class="task-dialog entity-dialog" id="share-dialog">
       <form id="share-form" method="dialog">

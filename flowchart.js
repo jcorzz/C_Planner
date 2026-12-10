@@ -252,6 +252,11 @@ export function createFlowchart(container, callbacks) {
   statusMenu.setAttribute("role", "group");
   statusMenu.setAttribute("aria-label", "Alterar status da atividade");
   container.parentElement.append(statusMenu);
+  // Rótulo do grupo destacado (ex.: atividades criadas pela mesma aplicação de um workflow)
+  const groupLabel = document.createElement("div");
+  groupLabel.className = "flow-group-label hidden";
+  container.parentElement.append(groupLabel);
+  const hideGroupLabel = () => groupLabel.classList.add("hidden");
 
   function closeStatusMenu() {
     statusMenu.classList.add("hidden");
@@ -632,6 +637,7 @@ export function createFlowchart(container, callbacks) {
   }
 
   function draw(data) {
+    hideGroupLabel();
     currentEdges = data.edges || [];
     currentNodes = data.nodes || [];
     isDrawing = true;
@@ -824,12 +830,24 @@ export function createFlowchart(container, callbacks) {
       cell.attr("body/stroke", cell.getData()?.type === "deliverable" ? "#3e737d" : "#6e8881");
       cell.attr("body/strokeWidth", 1.4);
     }
+    const group = node.getData()?.type === "task" ? callbacks.getTaskGroup?.(node.getData().recordId) : null;
+    if (group) {
+      const ids = new Set(group.recordIds);
+      for (const cell of graph.getNodes()) {
+        if (cell.getData()?.type !== "task" || !ids.has(cell.getData().recordId)) continue;
+        cell.attr("body/stroke", "#17677a");
+        cell.attr("body/strokeWidth", 2.4);
+      }
+      groupLabel.textContent = group.label;
+      groupLabel.classList.remove("hidden");
+    } else hideGroupLabel();
     node.attr("body/stroke", "#2784f5");
     node.attr("body/strokeWidth", 2);
     graph.findView(node)?.showTools();
   });
   graph.on("blank:click", () => {
     closeStatusMenu();
+    hideGroupLabel();
     for (const cell of graph.getNodes()) {
       graph.findView(cell)?.hideTools();
       cell.attr("body/stroke", cell.getData()?.type === "deliverable" ? "#3e737d" : "#6e8881");
