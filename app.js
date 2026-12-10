@@ -1780,12 +1780,24 @@ function updateTaskExecutionFields() {
   const isExternal = document.querySelector("#task-execution-type").value === "external";
   document.querySelector("#task-people-field").classList.toggle("hidden", isExternal);
   document.querySelector("#task-teams-field").classList.toggle("hidden", !isExternal);
-  document.querySelector("#task-handoffs-field").classList.toggle("hidden", !isExternal || !selectedTaskTeamIds().length);
+  // A aba Envios só existe quando a execução é por outro(s) time(s)
+  document.querySelector("#task-tab-handoffs").classList.toggle("hidden", !isExternal);
+  if (!isExternal && document.querySelector("#task-tab-handoffs").classList.contains("active")) setTaskTab("general");
   if (isExternal) closePeopleSuggestions();
   renderTaskHandoffs();
 }
 
 let handoffDraft = [];
+
+// Indicador da aba Envios: times selecionados que já têm envio registrado (mesmo critério do filtro "Envio pendente")
+function updateHandoffCount() {
+  const teamIds = selectedTaskTeamIds();
+  const sent = teamIds.filter((teamId) => handoffDraft.some((item) => item.teamId === teamId && (item.reference.trim() || item.note.trim()))).length;
+  const badge = document.querySelector("#task-handoff-count");
+  badge.textContent = `${sent}/${teamIds.length}`;
+  badge.classList.toggle("is-pending", sent < teamIds.length);
+  badge.title = sent < teamIds.length ? "Há time sem envio registrado" : "";
+}
 
 function selectedTaskTeamIds() {
   return [...document.querySelectorAll("#task-team-options input:checked")].map((input) => input.value);
@@ -1794,6 +1806,11 @@ function selectedTaskTeamIds() {
 function renderTaskHandoffs() {
   const container = document.querySelector("#task-handoff-list");
   const teamIds = document.querySelector("#task-execution-type").value === "external" ? selectedTaskTeamIds() : [];
+  updateHandoffCount();
+  if (!teamIds.length) {
+    container.innerHTML = '<p class="handoff-empty">Marque os times externos na aba Geral para registrar os envios.</p>';
+    return;
+  }
   container.replaceChildren(...teamIds.map((teamId) => {
     const team = teams.find((item) => item.id === teamId);
     const channels = teamChannels(team);
@@ -1825,6 +1842,7 @@ function buildHandoffRow(handoff, channels) {
   const update = (changes) => {
     handoffDraft = handoffDraft.map((item) => item.id === handoff.id ? { ...item, ...changes } : item);
     Object.assign(handoff, changes);
+    updateHandoffCount();
   };
   const channelField = channels.length > 1
     ? `<label class="form-field"><span>Forma usada</span><select data-handoff-channel>${channels.map((channel) => `<option value="${escapeHtml(channel.id)}" ${channel.id === handoff.channelId ? "selected" : ""}>${escapeHtml(channelTypeLabel(channel.type))}</option>`).join("")}${channels.some((channel) => channel.id === handoff.channelId) ? "" : `<option value="${escapeHtml(handoff.channelId)}" selected>${escapeHtml(channelTypeLabel(handoff.channelType))}</option>`}</select></label>`
@@ -1950,7 +1968,7 @@ function handleTaskSave(event) {
     return;
   }
   if (unknownPeople.length) {
-    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "schedule", "#task-people");
+    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people");
     return;
   }
   const newlyAddedInactive = selectedPeople.filter((name) => {
@@ -1958,16 +1976,16 @@ function handleTaskSave(event) {
     return person && !isRegistryActive(person) && !(oldTask?.people || []).includes(person.name);
   });
   if (newlyAddedInactive.length) {
-    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "schedule", "#task-people");
+    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people");
     return;
   }
   const newlyAddedInactiveTeams = selectedTeamIds.filter((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldTask?.teamIds || []).includes(teamId));
   if (newlyAddedInactiveTeams.length) {
-    showTaskError("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.", "schedule");
+    showTaskError("Time inativo não pode ser adicionado. Reative-o em Pessoas › Times externos.", "general");
     return;
   }
   if (executionType === "external" && !selectedTeamIds.length) {
-    showTaskError("Selecione pelo menos um time externo responsável.", "schedule");
+    showTaskError("Selecione pelo menos um time externo responsável.", "general");
     return;
   }
   const assignedPeople = selectedPeople.map((name) => peopleByName.get(name.toLocaleLowerCase("pt-BR")));

@@ -164,7 +164,8 @@
         <input type="hidden" id="task-id" />
         <div class="project-tabs task-tabs" role="tablist" aria-label="Seções da atividade">
           <button class="project-tab active" type="button" role="tab" id="task-tab-general" data-task-tab="general" aria-selected="true" aria-controls="task-panel-general">Geral</button>
-          <button class="project-tab" type="button" role="tab" id="task-tab-schedule" data-task-tab="schedule" aria-selected="false" aria-controls="task-panel-schedule" tabindex="-1">Execução e prazos</button>
+          <button class="project-tab" type="button" role="tab" id="task-tab-schedule" data-task-tab="schedule" aria-selected="false" aria-controls="task-panel-schedule" tabindex="-1">Prazos</button>
+          <button class="project-tab hidden" type="button" role="tab" id="task-tab-handoffs" data-task-tab="handoffs" aria-selected="false" aria-controls="task-panel-handoffs" tabindex="-1">Envios <span class="people-tab-count" id="task-handoff-count">0</span></button>
           <button class="project-tab" type="button" role="tab" id="task-tab-checklist" data-task-tab="checklist" aria-selected="false" aria-controls="task-panel-checklist" tabindex="-1">Checklist <span class="people-tab-count" id="task-checklist-count">0</span></button>
           <button class="project-tab" type="button" role="tab" id="task-tab-history" data-task-tab="history" aria-selected="false" aria-controls="task-panel-history" tabindex="-1">Histórico</button>
         </div>
@@ -174,13 +175,12 @@
           <label class="form-field"><span>Entregável</span><select id="task-deliverable"></select></label>
           <label class="form-field"><span>Status</span><select id="task-status"><option>Não iniciada</option><option>Em andamento</option><option>Bloqueada</option><option>Concluída</option><option>Cancelada</option></select></label>
           <label class="form-field"><span>Prioridade</span><select id="task-priority"><option>Crítica</option><option>Alta</option><option selected>Normal</option><option>Baixa</option></select></label>
-          <label class="form-field span-two"><span>Descrição / notas</span><textarea id="task-description" rows="5" placeholder="Contexto importante para a atividade"></textarea></label>
+          <label class="form-field span-two"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>
+          <div class="form-field span-two" id="task-people-field"><span>Responsáveis</span><div class="people-picker"><input id="task-people" autocomplete="off" aria-autocomplete="list" aria-controls="people-suggestions" aria-expanded="false" placeholder="Opcional; separe mais de um nome por vírgula" /><div class="people-suggestions" id="people-suggestions" role="listbox" aria-label="Pessoas cadastradas" hidden></div></div><small class="field-note">Opcional. Use pessoas cadastradas e separe mais de um nome por vírgula.</small></div>
+          <div class="form-field span-two hidden" id="task-teams-field"><span>Times externos <b>*</b></span><div class="team-checkbox-list" id="task-team-options"></div><small class="field-note">Selecione todos os times que compartilham a execução; registre o que foi enviado na aba Envios. Cadastre em Pessoas › Times externos.</small></div>
+          <label class="form-field span-two"><span>Descrição / notas</span><textarea id="task-description" rows="4" placeholder="Contexto importante para a atividade"></textarea></label>
         </div>
         <div class="form-grid task-tab-panel hidden" role="tabpanel" id="task-panel-schedule" aria-labelledby="task-tab-schedule">
-          <label class="form-field"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>
-          <div class="form-field span-two" id="task-people-field"><span>Responsáveis</span><div class="people-picker"><input id="task-people" autocomplete="off" aria-autocomplete="list" aria-controls="people-suggestions" aria-expanded="false" placeholder="Opcional; separe mais de um nome por vírgula" /><div class="people-suggestions" id="people-suggestions" role="listbox" aria-label="Pessoas cadastradas" hidden></div></div><small class="field-note">Opcional. Use pessoas cadastradas e separe mais de um nome por vírgula.</small></div>
-          <div class="form-field span-two hidden" id="task-teams-field"><span>Times externos <b>*</b></span><div class="team-checkbox-list" id="task-team-options"></div><small class="field-note">Selecione todos os times que compartilham a execução. Cadastre em Pessoas › Times externos.</small></div>
-          <div class="form-field span-two hidden" id="task-handoffs-field"><span>Envios da demanda</span><div class="handoff-list" id="task-handoff-list"></div><small class="field-note">Registre o ticket, e-mail ou outra referência enviada a cada time.</small></div>
           <div class="task-section-title span-two">Previsto</div>
           <label class="form-field"><span>Início previsto</span><input id="task-start" type="date" /></label>
           <label class="form-field"><span>Fim previsto</span><input id="task-end" type="date" /></label>
@@ -188,6 +188,9 @@
           <div class="task-section-title span-two">Realizado <small>Em branco, é preenchido ao salvar com o status “Em andamento” (início) ou “Concluída” (conclusão).</small></div>
           <label class="form-field"><span>Início real</span><input id="task-actual-start" type="date" /></label>
           <label class="form-field"><span>Data real de conclusão</span><input id="task-actual-end" type="date" /></label>
+        </div>
+        <div class="form-grid task-tab-panel hidden" role="tabpanel" id="task-panel-handoffs" aria-labelledby="task-tab-handoffs">
+          <div class="form-field span-two" id="task-handoffs-field"><span>Envios da demanda</span><div class="handoff-list" id="task-handoff-list"></div><small class="field-note">Registre o ticket, e-mail ou outra referência enviada a cada time.</small></div>
         </div>
         <div class="form-grid task-tab-panel hidden" role="tabpanel" id="task-panel-checklist" aria-labelledby="task-tab-checklist">
           <div class="form-field span-two checklist-field"><span>Checklist</span><div class="checklist-add"><input id="checklist-new-text" maxlength="120" placeholder="Novo item do checklist" aria-label="Novo item do checklist" /><span class="date-chip" id="checklist-new-date-chip"><button class="icon-button date-button" type="button" id="checklist-new-date-button" title="Definir data combinada (opcional)" aria-label="Definir data combinada"><span class="date-button-icon">&#128197;</span><span class="date-button-label"></span></button><input id="checklist-new-due" type="date" tabindex="-1" aria-hidden="true" /></span><button class="button button-secondary action-button" type="button" id="checklist-add">＋ Adicionar</button></div><ul class="checklist-list" id="checklist-list"></ul></div>

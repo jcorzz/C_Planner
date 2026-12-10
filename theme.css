@@ -266,6 +266,7 @@
 .people-tabs { margin-bottom: 14px; }
 .people-tab-count { margin-left: 4px; padding: 1px 6px; border-radius: 9px; background: #eef2ee; color: #6c7870; font-size: 10px; }
 .project-tab.active .people-tab-count { background: #e3f1e8; color: #26734f; }
+.project-tab .people-tab-count.is-pending { background: #fdeccf; color: #8a5a12; }
 .people-heading { align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .people-heading .section-description { margin: 0; }
 .registry-inactive strong, .registry-inactive small { color: #9aa49d; }
