@@ -1973,6 +1973,10 @@ function handleTaskSave(event) {
   const before = !oldTask && (sourceId.startsWith("deliverable:") || (sourceId.startsWith("task:") && pendingFlowCreation?.relation === "before"));
   // Atividade em paralelo: repete as ligações de entrada e saída da atividade de origem
   const parallel = !oldTask && sourceId.startsWith("task:") && pendingFlowCreation?.relation === "parallel";
+  // Atividade posterior: a nova atividade entra entre a de origem e as atividades que vinham depois dela
+  const insertAfter = !oldTask && !before && !parallel && sourceId.startsWith("task:");
+  const successorEdges = insertAfter ? graphEdges.filter((edge) => edge.source === sourceId && edge.target.startsWith("task:")) : [];
+  const sourceReachesDeliverable = Boolean(deliverableNodeId) && graphEdges.some((edge) => edge.source === sourceId && edge.target === deliverableNodeId);
   if (!oldTask && sourceId.startsWith("deliverable:") && deliverableNodeId !== sourceId) {
     showToast("Selecione o entregável a partir do qual a atividade foi criada.");
     return;
@@ -1986,7 +1990,7 @@ function handleTaskSave(event) {
   const assignmentChanged = oldTask && oldTask.deliverableId !== task.deliverableId;
   const nextEdges = graphEdges.filter((edge) => !(assignmentChanged && edge.source === taskNodeId
     && (edge.relation === "task-deliverable" || (edge.kind === "task-deliverable" && edge.userCreated !== true))));
-  const needsDeliveryEdge = deliverableNodeId && (!oldTask ? !before && !parallel && !sourceId.startsWith("deliverable:") : assignmentChanged);
+  const needsDeliveryEdge = deliverableNodeId && (!oldTask ? !before && !parallel && !sourceId.startsWith("deliverable:") && (!successorEdges.length || sourceReachesDeliverable) : assignmentChanged);
   if (needsDeliveryEdge && hasGraphPath(deliverableNodeId, sourceId, nextEdges)) {
     showToast("Essa associação criaria um ciclo no fluxograma. Escolha outro entregável.");
     return;
@@ -2004,6 +2008,12 @@ function handleTaskSave(event) {
     }
     graphPositions[taskNodeId] = addPositionFrom(pendingFlowCreation?.sourcePosition || graphPositions[sourceId], "down", sourceId);
   } else if (!oldTask) {
+    if (successorEdges.length) {
+      graphEdges = graphEdges.filter((edge) => !successorEdges.includes(edge));
+      for (const { vertices, manual, ...edge } of successorEdges) {
+        if (!graphEdges.some((item) => item.source === taskNodeId && item.target === edge.target)) graphEdges.push({ ...edge, source: taskNodeId });
+      }
+    }
     if (!before && sourceId.startsWith("task:") && deliverableNodeId) {
       graphEdges = graphEdges.filter((edge) => !(edge.source === sourceId && edge.target === deliverableNodeId && edge.relation === "task-deliverable"));
     }

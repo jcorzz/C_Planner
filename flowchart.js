@@ -6,7 +6,9 @@ const NODE_HEIGHT = 118;
 const BLOCK_HEIGHT = 88;
 const TASK_STATUSES = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
 const CORRIDOR_PAD = 16;
-const CORRIDOR_STEP = 6;
+const CORRIDOR_STEP = 12;
+const CORRIDOR_SPREAD = 60;
+const CORRIDOR_APPROACH = 50;
 const AUTO_ROUTER = { name: "corridor" };
 const MANUAL_ROUTER = { name: "orth", args: { padding: 8 } };
 
@@ -94,7 +96,8 @@ function corridorRoute(sourceBox, targetBox, obstacles, bands) {
 
   const low = Math.min(sx, tx);
   const high = Math.max(sx, tx);
-  const preferred = tx - d * CORRIDOR_PAD;
+  // Desvio vertical no meio do vão entre colunas, não rente ao card de destino
+  const preferred = tx - d * Math.max(CORRIDOR_PAD, Math.min(Math.abs(tx - sx) / 2, CORRIDOR_APPROACH));
   const candidates = new Set([preferred, sx + d * CORRIDOR_PAD, (sx + tx) / 2]);
   for (const box of obstacles) {
     candidates.add(box.x - CORRIDOR_PAD);
@@ -312,7 +315,7 @@ export function createFlowchart(container, callbacks) {
       }
       if (group.length < 2) continue;
       group.sort();
-      const step = Math.min(CORRIDOR_STEP, 24 / (group.length - 1));
+      const step = Math.min(CORRIDOR_STEP, CORRIDOR_SPREAD / (group.length - 1));
       const offset = (group.indexOf(edge.id) - (group.length - 1) / 2) * step;
       for (const index of [segment.index, segment.index + 1]) {
         if (segment.vertical) route[index].x += offset;
