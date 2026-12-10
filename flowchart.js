@@ -206,6 +206,11 @@ function priorityColor(priority) {
   return ({ Crítica: "#c74c40", Alta: "#c77d28", Normal: "#537d8b", Baixa: "#668c78" })[priority] || "#537d8b";
 }
 
+// Seta ligada ao card selecionado: azul da seleção, mantendo o traço (contínuo = bloqueante)
+function highlightedEdgeLine(blocking) {
+  return { ...edgeLine(blocking), stroke: "#2784f5", strokeWidth: blocking ? 3 : 2.2 };
+}
+
 function edgeLine(blocking) {
   return {
     stroke: blocking ? "#c83732" : "#b8c2bf",
@@ -851,6 +856,18 @@ export function createFlowchart(container, callbacks) {
     const data = node.getData();
     callbacks.onPhaseComplete(data.projectId, data.phaseName);
   });
+  // Destaca as setas que chegam ao card selecionado e as que saem dele (null limpa o destaque)
+  function highlightNodeEdges(node) {
+    for (const edge of graph.getEdges()) {
+      const blocking = edge.getData()?.blocking !== false;
+      const linked = Boolean(node) && (edge.getSourceCellId() === node.id || edge.getTargetCellId() === node.id);
+      edge.attr("line", linked ? highlightedEdgeLine(blocking) : edgeLine(blocking));
+      // Setas destacadas passam à frente das demais
+      const view = graph.findView(edge);
+      if (linked && view?.container?.parentNode) view.container.parentNode.appendChild(view.container);
+    }
+  }
+
   graph.on("node:click", ({ e, node }) => {
     closeStatusMenu();
     if (node.getData()?.type === "phase") return;
@@ -875,11 +892,13 @@ export function createFlowchart(container, callbacks) {
     } else hideGroupLabel();
     node.attr("body/stroke", "#2784f5");
     node.attr("body/strokeWidth", 2);
+    highlightNodeEdges(node);
     graph.findView(node)?.showTools();
   });
   graph.on("blank:click", () => {
     closeStatusMenu();
     hideGroupLabel();
+    highlightNodeEdges(null);
     for (const cell of graph.getNodes()) {
       if (cell.getData()?.type === "phase") continue;
       graph.findView(cell)?.hideTools();
