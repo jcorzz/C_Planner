@@ -321,17 +321,25 @@ export function createFlowchart(container, callbacks) {
     if (!mine.length) return base;
     const others = graph.getEdges()
       .filter((other) => other.id !== edge.id && !other.getVertices().length && graph.getCellById(other.getSourceCellId())?.isNode() && graph.getCellById(other.getTargetCellId())?.isNode())
-      .map((other) => ({ id: other.id, segments: routeSegments(baseRoute(other)) }));
+      .map((other) => ({ id: other.id, route: baseRoute(other), segments: routeSegments(baseRoute(other)) }));
     const route = base.map((point) => ({ ...point }));
+    // Em corredores verticais, a seta que vai (ou vem) de mais longe fica mais à esquerda: assim as
+    // linhas que se abrem de um mesmo card (ou convergem para ele) não se cruzam
+    const verticalKey = (points, item) => {
+      const start = points[item.index].y;
+      const end = points[item.index + 1].y;
+      return end >= start ? -(start + end) : start + end;
+    };
     for (const segment of mine) {
-      const group = [edge.id];
+      const group = [{ id: edge.id, key: segment.vertical ? verticalKey(base, segment) : 0 }];
       for (const other of others) {
-        if (other.segments.some((item) => item.vertical === segment.vertical && Math.abs(item.coord - segment.coord) <= 1 && Math.min(item.high, segment.high) - Math.max(item.low, segment.low) > 1)) group.push(other.id);
+        const match = other.segments.find((item) => item.vertical === segment.vertical && Math.abs(item.coord - segment.coord) <= 1 && Math.min(item.high, segment.high) - Math.max(item.low, segment.low) > 1);
+        if (match) group.push({ id: other.id, key: segment.vertical ? verticalKey(other.route, match) : 0 });
       }
       if (group.length < 2) continue;
-      group.sort();
+      group.sort((first, second) => first.key - second.key || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0));
       const step = Math.min(CORRIDOR_STEP, CORRIDOR_SPREAD / (group.length - 1));
-      const offset = (group.indexOf(edge.id) - (group.length - 1) / 2) * step;
+      const offset = (group.findIndex((item) => item.id === edge.id) - (group.length - 1) / 2) * step;
       for (const index of [segment.index, segment.index + 1]) {
         if (segment.vertical) route[index].x += offset;
         else route[index].y += offset;
