@@ -300,8 +300,6 @@ export function createFlowchart(container, callbacks) {
   let routeRevision = 0;
   let programmaticVertices = 0;
   const isCard = (node) => ["task", "deliverable", "project"].includes(node.getData()?.type);
-  // Molduras dos workflows aplicados são só visuais: não entram em posições salvas nem no layout
-  const layoutNodes = () => graph.getNodes().filter((node) => node.getData()?.type !== "group");
 
   function baseRoute(edge) {
     if (routeCache.has(edge.id)) return routeCache.get(edge.id);
@@ -431,7 +429,7 @@ export function createFlowchart(container, callbacks) {
     clickThreshold: 4,
     // Cards só se movem quando o arrasto começa na alça; linhas nunca se movem
     interacting: {
-      nodeMovable: (view) => handleDragActive && !["phase", "group"].includes(view.cell.getData()?.type),
+      nodeMovable: (view) => handleDragActive && view.cell.getData()?.type !== "phase",
       magnetConnectable: true,
       edgeMovable: false,
       edgeLabelMovable: false,
@@ -498,7 +496,7 @@ export function createFlowchart(container, callbacks) {
 
   function persistPositions() {
     if (isOrganizing) return;
-    const positions = Object.fromEntries(layoutNodes().map((node) => [node.id, node.getPosition()]));
+    const positions = Object.fromEntries(graph.getNodes().map((node) => [node.id, node.getPosition()]));
     callbacks.onPositionsChange(positions);
   }
 
@@ -506,40 +504,6 @@ export function createFlowchart(container, callbacks) {
     graph.resize(container.parentElement.clientWidth, container.parentElement.clientHeight);
     graph.zoomToFit({ padding: 40, maxScale: 0.85 });
     graph.centerContent();
-  }
-
-  // Desenha uma moldura com o nome em volta dos cards de cada workflow aplicado
-  function refreshGroupFrames() {
-    graph.getNodes().filter((node) => node.getData()?.type === "group").forEach((node) => node.remove());
-    const groups = new Map();
-    for (const node of currentNodes) {
-      if (node.type !== "task" || !node.record.layoutGroup) continue;
-      const cell = graph.getCellById(node.id);
-      if (!cell) continue;
-      if (!groups.has(node.record.layoutGroup)) groups.set(node.record.layoutGroup, { label: node.record.groupLabel || "⇄ Workflow", boxes: [] });
-      groups.get(node.record.layoutGroup).boxes.push(cell.getBBox());
-    }
-    let index = 0;
-    for (const [key, group] of groups) {
-      const left = Math.min(...group.boxes.map((box) => box.x)) - 10;
-      const top = Math.min(...group.boxes.map((box) => box.y)) - 24;
-      const right = Math.max(...group.boxes.map((box) => box.x + box.width)) + 10;
-      const bottom = Math.max(...group.boxes.map((box) => box.y + box.height)) + 8;
-      graph.addNode({
-        id: `frame:${index += 1}:${key}`,
-        shape: "rect",
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
-        zIndex: 0,
-        attrs: {
-          body: { fill: "rgba(23, 103, 122, 0.04)", stroke: "#8fb7bf", strokeWidth: 1, strokeDasharray: "5 4", rx: 8, ry: 8, pointerEvents: "none" },
-          label: { text: group.label.length > 48 ? `${group.label.slice(0, 47)}…` : group.label, refX: 10, refY: 6, textAnchor: "start", textVerticalAnchor: "top", fontSize: 10, fontWeight: 700, fill: "#17677a", pointerEvents: "none" },
-        },
-        data: { type: "group", groupKey: key },
-      });
-    }
   }
 
   function addGraphNode(node, position) {
@@ -594,7 +558,7 @@ export function createFlowchart(container, callbacks) {
         meta: { text: meta, refX: isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 9, fill: "#52645e", textWrap: { width: NODE_WIDTH - (isExternal ? 42 : 28), height: 18, ellipsis: true } },
         priority: { text: isProject || isDeliverable ? "" : priorityIcon(priority), refX: NODE_WIDTH - 23, refY: 54, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: priorityColor(priority) },
         // cardBadge: marca discreta no canto inferior esquerdo (ex.: ⇄ atividade criada por workflow)
-        badge: { text: node.record.cardBadge || "", refX: 14, refY: 93, textAnchor: "start", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: "#17677a" },
+        badge: { text: node.record.cardBadge || "", refX: 14, refY: 93, textAnchor: "start", textVerticalAnchor: "top", fontSize: 13, fontWeight: 700, fill: "#17677a", cursor: node.record.cardBadge ? "pointer" : "default" },
         date: { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
         handle: { x: NODE_WIDTH - 28, y: 6, width: 22, height: 18, rx: 4, ry: 4, fill: "#ffffffb0", stroke: "#9db3ad", strokeWidth: 1, cursor: "move" },
         handleIcon: { text: "⠿", refX: NODE_WIDTH - 17, refY: 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#52645e", cursor: "move", pointerEvents: "none" },
@@ -607,7 +571,7 @@ export function createFlowchart(container, callbacks) {
         { tagName: "text", selector: "teamIndicator" },
         { tagName: "text", selector: "meta" },
         { tagName: "text", selector: "priority" },
-        { tagName: "text", selector: "badge" },
+        { tagName: "text", selector: "badge", className: "flow-workflow-badge" },
         { tagName: "text", selector: "date" },
         { tagName: "rect", selector: "handle", className: "flow-handle" },
         { tagName: "text", selector: "handleIcon" },
@@ -690,9 +654,7 @@ export function createFlowchart(container, callbacks) {
     for (const phaseNode of phaseNodes) {
       const phaseIndex = phaseNode.record.phaseIndex;
       const laneDeliverables = currentNodes.filter((node) => node.type === "deliverable" && node.record.phaseIndex === phaseIndex);
-      const laneHasGroups = currentNodes.some((node) => node.type === "task" && node.record.phaseIndex === phaseIndex && node.record.layoutGroup);
-      // Com molduras de workflow, um respiro extra evita que o nome da moldura encoste no título da fase
-      let pathTop = laneTop + 38 + (laneHasGroups ? 16 : 0);
+      let pathTop = laneTop + 38;
       let laneHeight = 120;
       let lastColumn = 0;
       let contentBottom = 0;
@@ -802,7 +764,6 @@ export function createFlowchart(container, callbacks) {
       positions[node.id] = data.positions?.[node.id] || automaticPositions[node.id] || { x: 40, y: 40 };
     }
     for (const node of currentNodes) addGraphNode(node, positions[node.id]);
-    refreshGroupFrames();
     const projectTaskEdges = currentEdges.filter((edge) => edge.source === projectNode?.id && edge.target.startsWith("task:") && positions[edge.target]);
     const projectRight = projectNode && positions[projectNode.id] ? positions[projectNode.id].x + NODE_WIDTH : 0;
     const firstTaskLeft = Math.min(...projectTaskEdges.map((edge) => positions[edge.target].x));
@@ -882,16 +843,18 @@ export function createFlowchart(container, callbacks) {
     const data = node.getData();
     callbacks.onPhaseComplete(data.projectId, data.phaseName);
   });
-  graph.on("node:click", ({ node }) => {
+  graph.on("node:click", ({ e, node }) => {
     closeStatusMenu();
-    if (["phase", "group"].includes(node.getData()?.type)) return;
-    for (const cell of layoutNodes()) {
+    if (node.getData()?.type === "phase") return;
+    for (const cell of graph.getNodes()) {
       if (cell.getData()?.type === "phase") continue;
       graph.findView(cell)?.hideTools();
       cell.attr("body/stroke", cell.getData()?.type === "deliverable" ? "#3e737d" : "#6e8881");
       cell.attr("body/strokeWidth", 1.4);
     }
-    const group = node.getData()?.type === "task" ? callbacks.getTaskGroup?.(node.getData().recordId) : null;
+    // O destaque do workflow aplicado só aparece ao clicar no ícone ⇄ do card
+    const onBadge = Boolean(e?.target?.closest?.(".flow-workflow-badge"));
+    const group = onBadge && node.getData()?.type === "task" ? callbacks.getTaskGroup?.(node.getData().recordId) : null;
     if (group) {
       const ids = new Set(group.recordIds);
       for (const cell of graph.getNodes()) {
@@ -909,7 +872,7 @@ export function createFlowchart(container, callbacks) {
   graph.on("blank:click", () => {
     closeStatusMenu();
     hideGroupLabel();
-    for (const cell of layoutNodes()) {
+    for (const cell of graph.getNodes()) {
       if (cell.getData()?.type === "phase") continue;
       graph.findView(cell)?.hideTools();
       cell.attr("body/stroke", cell.getData()?.type === "deliverable" ? "#3e737d" : "#6e8881");
@@ -954,7 +917,7 @@ export function createFlowchart(container, callbacks) {
     syncEdgeRouting(edge);
     persistEdges();
   });
-  graph.on("node:moved", () => { if (!isDrawing) { refreshGroupFrames(); rerouteAll(); } });
+  graph.on("node:moved", () => { if (!isDrawing) rerouteAll(); });
   graph.on("node:change:position", () => routeCache.clear());
 
   graph.on("edge:click", ({ edge }) => {
@@ -1005,7 +968,7 @@ export function createFlowchart(container, callbacks) {
   return {
     draw,
     getPositions() {
-      return Object.fromEntries(layoutNodes().map((node) => [node.id, node.getPosition()]));
+      return Object.fromEntries(graph.getNodes().map((node) => [node.id, node.getPosition()]));
     },
     autoLayout(onlyDeliverableIds = null, fitView = true) {
       if (currentNodes.some((node) => node.type === "phase")) {
@@ -1026,7 +989,7 @@ export function createFlowchart(container, callbacks) {
         persistPositions();
         return;
       }
-      const nodes = layoutNodes().map((node) => ({ node, position: node.getPosition() }));
+      const nodes = graph.getNodes().map((node) => ({ node, position: node.getPosition() }));
       if (!nodes.length) return;
       const columnWidth = NODE_WIDTH + 90;
       const rowHeight = NODE_HEIGHT + 35;

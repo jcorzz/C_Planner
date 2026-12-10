@@ -2033,13 +2033,12 @@ function orderedWorkflowActivities(workflow) {
 }
 
 // Atividades criadas pela mesma aplicação de um workflow, para destacá-las juntas no fluxograma
-// Campos usados pelo fluxograma para agrupar, emoldurar e posicionar os cards de um workflow aplicado
+// Campos usados pelo fluxograma para agrupar e posicionar os cards de um workflow aplicado
 function workflowLayoutFields(origin) {
   if (!origin) return {};
   return {
     layoutGroup: workflowApplicationKey(origin),
     layoutIsolated: origin.placement === "parallel" || origin.placement === "deliverable",
-    groupLabel: `⇄ ${origin.workflowName}`,
   };
 }
 
