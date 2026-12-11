@@ -4389,8 +4389,12 @@ flowchart = createFlowchart(flowContainer, {
       ...visibleTasks.map((task) => `task:${task.id}`),
       ...visibleDeliverables.map((item) => `deliverable:${item.id}`),
     ]);
+    const taskLinks = (list) => [...new Set(list.filter((edge) => edge.source.startsWith("task:") && edge.target.startsWith("task:")).map((edge) => `${edge.source}>${edge.target}`))].sort().join("|");
+    const previousLinks = taskLinks(graphEdges.filter((edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target)));
     graphEdges = graphEdges.filter((edge) => !visibleIds.has(edge.source) || !visibleIds.has(edge.target)).concat(updatedEdges);
     saveAll();
+    // Ligação entre atividades criada ou excluída: redesenha para atualizar as linhas que saem do projeto
+    if (taskLinks(updatedEdges) !== previousLinks) setTimeout(() => { if (currentView === "flowchart") renderFlowchart(); }, 0);
   },
   onPositionsChange: (updatedPositions) => {
     graphPositions = { ...graphPositions, ...updatedPositions };
