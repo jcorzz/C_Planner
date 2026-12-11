@@ -1559,6 +1559,8 @@ function renderFlowchart() {
   document.querySelector(".flow-project-picker").classList.toggle("hidden", !project);
   document.querySelector(".flow-legend").classList.toggle("hidden", !project);
   document.querySelector("#auto-layout-button").classList.toggle("hidden", !project);
+  document.querySelector("#flow-expand-button").classList.toggle("hidden", !project);
+  if (!project && document.body.classList.contains("flow-expanded")) setFlowExpanded(false);
   document.querySelector("#flow-empty").classList.toggle("hidden", hasNodes || showProjectList);
   document.querySelector("#flow-canvas").classList.toggle("hidden", !hasNodes);
   document.querySelector("#flow-empty-title").textContent = "Selecione ou cadastre um projeto";
@@ -2174,7 +2176,19 @@ function applyWorkflowToProject(event) {
   showToast(`Workflow “${workflow.name}” aplicado: ${workflowActivityLabel(newTasks.length)} ${newTasks.length === 1 ? "criada" : "criadas"}.${removedInactive ? " Pessoas ou times inativos do modelo foram deixados de fora." : ""}`);
 }
 
+// Modo expandido do fluxograma: esconde menu, cabeçalho e rodapé e coloca a janela em tela cheia
+function setFlowExpanded(expanded) {
+  document.body.classList.toggle("flow-expanded", expanded);
+  const button = document.querySelector("#flow-expand-button");
+  button.textContent = expanded ? "✕ Sair do modo expandido" : "⛶ Expandir";
+  button.title = expanded ? "Voltar ao C_Planner normal (Esc)" : "Mostrar o fluxograma na tela inteira";
+  if (expanded && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!expanded && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (expanded) setTimeout(() => flowchart?.resetView(), 200);
+}
+
 function setView(view) {
+  if (view !== "flowchart" && document.body.classList.contains("flow-expanded")) setFlowExpanded(false);
   if (view === "changelog" && currentView !== "changelog") viewBeforeChangelog = currentView;
   currentView = view;
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
@@ -3675,6 +3689,14 @@ document.querySelector("#choose-deliverable-type").addEventListener("click", (ev
   else chooseNewActivity(event.currentTarget.dataset.action);
 });
 document.querySelector("#choose-parallel-type").addEventListener("click", () => chooseNewActivity("parallel"));
+document.querySelector("#flow-expand-button").addEventListener("click", () => setFlowExpanded(!document.body.classList.contains("flow-expanded")));
+// Esc sai da tela cheia; o modo expandido acompanha
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.body.classList.contains("flow-expanded")) setFlowExpanded(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("flow-expanded") && !document.querySelector("dialog[open]")) setFlowExpanded(false);
+});
 document.querySelector("#close-add-type").addEventListener("click", () => {
   document.querySelector("#add-type-dialog").close();
   pendingFlowCreation = null;
