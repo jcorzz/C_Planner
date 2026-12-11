@@ -1689,6 +1689,7 @@ function renderWorkflows() {
   select.value = selectedWorkflowId;
   document.querySelector("#workflow-picker").classList.toggle("hidden", !workflow);
   document.querySelector("#workflow-edit-button").classList.toggle("hidden", !workflow);
+  document.querySelector("#workflow-duplicate-button").classList.toggle("hidden", !workflow);
   document.querySelector("#workflow-layout-button").classList.toggle("hidden", !workflow);
   document.querySelector("#workflow-legend").classList.toggle("hidden", !workflow);
   document.querySelector("#workflow-canvas").classList.toggle("hidden", !workflow);
@@ -1724,6 +1725,40 @@ function renderWorkflows() {
   const nodeIds = new Set(nodes.map((node) => node.id));
   const edges = (workflow.edges || []).filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target));
   workflowFlowchart.draw({ nodes, edges, positions: workflow.positions || {}, freeLayout: true });
+}
+
+// Duplica o workflow aberto: atividades, ligações e posições ganham ids próprios, então a cópia é independente do original
+async function duplicateWorkflow() {
+  const workflow = currentWorkflow();
+  if (!workflow) return;
+  const answer = await askText("Duplicar workflow", "Nome da cópia", uniqueRegistryName(`${workflow.name} (cópia)`, workflows), { required: true });
+  const name = (answer || "").trim();
+  if (!name) return;
+  if (workflows.some((item) => sameRegistryName(item.name, name))) return showToast("Já existe um workflow com esse nome.");
+  const id = crypto.randomUUID();
+  const activityIds = new Map((workflow.activities || []).map((activity) => [activity.id, crypto.randomUUID()]));
+  const mapNodeId = (key) => {
+    const [type, oldId, ...rest] = String(key).split(":");
+    if (type === "project" && oldId === workflow.id) return [type, id, ...rest].join(":");
+    if (type === "task" && activityIds.has(oldId)) return [type, activityIds.get(oldId), ...rest].join(":");
+    return key;
+  };
+  const { updatedAt, ...source } = structuredClone(workflow);
+  const copy = {
+    ...source,
+    id,
+    name,
+    createdAt: new Date().toISOString(),
+    activities: (source.activities || []).map((activity) => ({ ...activity, id: activityIds.get(activity.id), checklist: (activity.checklist || []).map((item) => ({ ...item, id: crypto.randomUUID() })) })),
+    edges: (source.edges || []).map((edge) => ({ ...edge, source: mapNodeId(edge.source), target: mapNodeId(edge.target) })),
+    positions: Object.fromEntries(Object.entries(source.positions || {}).map(([key, position]) => [mapNodeId(key), position])),
+  };
+  workflows = [...workflows, copy];
+  selectedWorkflowId = id;
+  saveAll();
+  renderWorkflows();
+  workflowFlowchart?.resetView();
+  showToast(`Workflow duplicado: “${name}”.`);
 }
 
 function openWorkflowDialog(id = "") {
@@ -4068,6 +4103,7 @@ document.addEventListener("click", (event) => {
 });
 document.querySelector("#workflow-empty-action").addEventListener("click", () => openWorkflowDialog());
 document.querySelector("#workflow-edit-button").addEventListener("click", () => openWorkflowDialog(selectedWorkflowId));
+document.querySelector("#workflow-duplicate-button").addEventListener("click", duplicateWorkflow);
 document.querySelector("#workflow-layout-button").addEventListener("click", () => organizeWorkflow());
 document.querySelector("#workflow-select").addEventListener("change", (event) => {
   selectedWorkflowId = event.target.value;
