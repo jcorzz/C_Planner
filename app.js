@@ -1540,10 +1540,21 @@ function renderFlowchart() {
     }
   }
   const nodeIds = new Set(nodes.map((node) => node.id));
-  const edges = expandedEdges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target)
+  let edges = expandedEdges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target)
     && !(edge.originalSource.startsWith("project:") && edge.originalTarget.startsWith("deliverable:")
       && tasks.some((task) => getTaskDeliverableIds(task).includes(edge.originalTarget.slice("deliverable:".length))))
     && !(["task-deliverable", "project-deliverable"].includes(edge.kind) && edge.userCreated !== true));
+  // Linha do projeto só nas atividades que começam o caminho: some quando a atividade tem uma anterior
+  // e volta (ou é criada) quando ela fica sem nenhuma atividade antes
+  if (project) {
+    const projectNodeId = `project:${project.id}`;
+    const withTaskPredecessor = new Set(edges.filter((edge) => edge.source.startsWith("task:") && edge.target.startsWith("task:") && edge.source !== edge.target).map((edge) => edge.target));
+    edges = edges.filter((edge) => !(edge.source === projectNodeId && withTaskPredecessor.has(edge.target)));
+    for (const node of nodes.filter((item) => item.type === "task" && !withTaskPredecessor.has(item.id))) {
+      if (edges.some((edge) => edge.source === projectNodeId && edge.target === node.id)) continue;
+      edges.push({ source: projectNodeId, target: node.id, blocking: false, userCreated: true, originalSource: projectNodeId, originalTarget: `task:${node.record.recordId}` });
+    }
+  }
   graphEdges = graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:"));
   saveAll();
   const hasNodes = nodes.length > 0;
