@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.9.0",
+		"date": "2026-12-11",
+		"changes": [
+			"Compartilhar cadastros: nas telas Projetos, Workflows e Pessoas, envie num único arquivo os projetos, workflows, pessoas e times escolhidos, sem o backup completo.",
+			"Receber cadastros: escolha o que importar; projetos e workflows existentes podem ser substituídos ou importados como cópia, e pessoas e times diferentes podem ser atualizados."
+		]
+	},
+	{
 		"version": "0.8.0",
 		"date": "2026-12-11",
 		"changes": [

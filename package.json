@@ -1,6 +1,6 @@
 {
   "name": "c-planner",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Planejador local de projetos e atividades do time",
   "repository": {
