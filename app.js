@@ -33,7 +33,7 @@ let peopleTab = "people";
 const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
-const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente" };
+const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
 const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
 const FILTER_FIELDS = ["project", "phase", "person", "priority", "team", "due"];
 const NO_PERSON_FILTER = "__none__";
@@ -435,8 +435,9 @@ function renderTaskTeamChips(task, taskTeams) {
   }).join("") || "—";
 }
 
+// Aviso de envio pendente: só para atividade de time externo em andamento
 function renderHandoffWarning(task) {
-  if (task.executionType !== "external" || CLOSED_TASK_STATUSES.includes(task.status) || isTaskFrozen(task)) return "";
+  if (task.executionType !== "external" || task.status !== "Em andamento" || isTaskFrozen(task)) return "";
   const missingTeams = (task.teamIds || []).filter((teamId) => !(task.handoffs || []).some((item) => item.teamId === teamId)).map((teamId) => teams.find((team) => team.id === teamId)?.name).filter(Boolean);
   if (!missingTeams.length) return "";
   const message = (task.teamIds || []).length > 1 ? `Sem envio registrado: ${missingTeams.join(", ")}` : "Sem envio registrado";
@@ -503,7 +504,7 @@ function normalizeSearchText(value) {
 }
 
 function hasPendingHandoff(task) {
-  if (task.executionType !== "external" || CLOSED_TASK_STATUSES.includes(task.status) || isTaskFrozen(task)) return false;
+  if (task.executionType !== "external" || task.status !== "Em andamento" || isTaskFrozen(task)) return false;
   return (task.teamIds || []).some((teamId) => teams.some((team) => team.id === teamId) && !(task.handoffs || []).some((item) => item.teamId === teamId));
 }
 
@@ -527,6 +528,8 @@ function matchesQuickFilter(task, filter) {
   if (filter === "week") return dueThisWeek(task);
   if (filter === "blocked") return task.status === "Bloqueada";
   if (filter === "handoff") return hasPendingHandoff(task);
+  if (filter === "internal") return task.executionType !== "external";
+  if (filter === "external") return task.executionType === "external";
   return true;
 }
 
