@@ -503,7 +503,12 @@ export function createFlowchart(container, callbacks) {
         if (!sourceCell || !targetCell || sourceCell.id === targetCell.id) return false;
         const sourceData = sourceCell.getData?.() || {};
         const targetData = targetCell.getData?.() || {};
-        if (sourceData.type !== "task" || targetData.type !== "task" || sourceData.recordId === targetData.recordId) return false;
+        if (sourceData.type !== "task" || sourceData.recordId === targetData.recordId) return false;
+        // Atividade → entregável: só o entregável da própria atividade
+        if (targetData.type === "deliverable") {
+          const record = currentNodes.find((node) => node.id === sourceCell.id)?.record || {};
+          if (![record.deliverableId, ...(record.sharedDeliverableIds || [])].includes(targetData.recordId)) return false;
+        } else if (targetData.type !== "task") return false;
         return !graph.getEdges().some((edge) => edge.getSourceCellId() === sourceCell.id && edge.getTargetCellId() === targetCell.id);
       },
     },
@@ -896,6 +901,7 @@ export function createFlowchart(container, callbacks) {
     edge.setData({
       blocking: Boolean(blocking),
       userCreated: true,
+      ...(source?.startsWith("task:") && target?.startsWith("deliverable:") ? { relation: "task-deliverable" } : {}),
       originalSource: sourceNode?.type === "task" ? `task:${sourceNode.record.recordId || sourceNode.record.id}` : source,
       originalTarget: targetNode?.type === "task" ? `task:${targetNode.record.recordId || targetNode.record.id}` : target,
     });
@@ -977,7 +983,7 @@ export function createFlowchart(container, callbacks) {
     e.preventDefault();
     e.stopPropagation();
     const fromProject = edge.getSourceCellId()?.startsWith("project:");
-    const betweenTasks = edge.getSourceCellId()?.startsWith("task:") && edge.getTargetCellId()?.startsWith("task:");
+    const betweenTasks = edge.getSourceCellId()?.startsWith("task:") && (edge.getTargetCellId()?.startsWith("task:") || edge.getTargetCellId()?.startsWith("deliverable:"));
     const point = graph.clientToLocal(e.clientX, e.clientY);
     const actions = [];
     const nearestIndex = edge.getVertices().findIndex((vertex) => Math.hypot(vertex.x - point.x, vertex.y - point.y) <= 14);

@@ -1096,7 +1096,25 @@ async function deleteTask(taskId) {
   const scope = shared ? "Ela está compartilhada entre planos." : ""; 
   if (!await askConfirm("Excluir atividade", `Excluir a atividade “${task.name}”? ${scope} Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" })) return;
   tasks = tasks.filter((item) => item.id !== taskId);
-  graphEdges = graphEdges.filter((edge) => edge.source !== `task:${taskId}` && edge.target !== `task:${taskId}`);
+  // Religa as pontas: cada atividade anterior passa a levar aos destinos da excluída, se ainda não houver caminho até eles
+  const taskNodeId = `task:${taskId}`;
+  const incoming = graphEdges.filter((edge) => edge.target === taskNodeId && edge.source !== taskNodeId && !edge.source.startsWith("phase:"));
+  const outgoing = graphEdges.filter((edge) => edge.source === taskNodeId && edge.target !== taskNodeId);
+  graphEdges = graphEdges.filter((edge) => edge.source !== taskNodeId && edge.target !== taskNodeId);
+  for (const inEdge of incoming) {
+    for (const outEdge of outgoing) {
+      const sourceId = inEdge.source;
+      const targetId = outEdge.target;
+      if (sourceId === targetId || hasGraphPath(sourceId, targetId, graphEdges)) continue;
+      if (targetId.startsWith("deliverable:")) {
+        const sourceTask = tasks.find((item) => `task:${item.id}` === sourceId);
+        if (!sourceTask || !getTaskDeliverableIds(sourceTask).includes(targetId.slice("deliverable:".length))) continue;
+        graphEdges.push({ source: sourceId, target: targetId, blocking: false, userCreated: true, relation: "task-deliverable" });
+      } else if (targetId.startsWith("task:")) {
+        graphEdges.push({ source: sourceId, target: targetId, blocking: inEdge.blocking === true, userCreated: true });
+      }
+    }
+  }
   for (const positionId of Object.keys(graphPositions)) {
     if (positionId === `task:${taskId}` || positionId.startsWith(`task:${taskId}:phase:`) || positionId.startsWith(`task:${taskId}:path:`)) delete graphPositions[positionId];
   }
