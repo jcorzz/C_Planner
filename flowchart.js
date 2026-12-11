@@ -198,6 +198,38 @@ function taskFill(task, edges, taskById) {
   return ready ? "#fbefc7" : "#e8ecea";
 }
 
+// Nome do status mostrado no card, coerente com a cor de fundo (taskFill)
+function taskStatusLabel(task, fill) {
+  if (task.status === "Não iniciada" && fill === "#fbefc7") return "Pode iniciar";
+  return task.status || "Não iniciada";
+}
+
+function localToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+// Prazo do card: rótulo, atraso em vermelho e "Vence hoje"
+function taskDeadline(task) {
+  if (!task.end) return { text: "Sem prazo", color: "#7b8a84" };
+  const label = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${task.end}T12:00:00`)).replace(" de ", "/").replace(".", "");
+  if (["Concluída", "Cancelada"].includes(task.status)) return { text: `Prazo ${label}`, color: "#596a62" };
+  const today = localToday();
+  if (task.end === today) return { text: "Vence hoje", color: "#b0461f" };
+  if (task.end < today) {
+    const days = Math.round((new Date(`${today}T12:00:00`) - new Date(`${task.end}T12:00:00`)) / 86400000);
+    return { text: `Atrasada ${days} ${days === 1 ? "dia" : "dias"}`, color: "#c0392b" };
+  }
+  return { text: `Prazo ${label}`, color: "#596a62" };
+}
+
+// Selo de prioridade: só Alta e Crítica aparecem no card
+function prioritySeal(priority) {
+  if (priority === "Crítica") return { text: "▲ Crítica", color: "#b8392e", fill: "#fbe3e0" };
+  if (priority === "Alta") return { text: "◆ Alta", color: "#a8651a", fill: "#fbecd8" };
+  return null;
+}
+
 function priorityIcon(priority) {
   return ({ Crítica: "▲", Alta: "◆", Normal: "●", Baixa: "▽" })[priority] || "●";
 }
@@ -502,7 +534,10 @@ export function createFlowchart(container, callbacks) {
     })).filter((edge) => edge.source && edge.target);
     const taskById = new Map(currentNodes.filter((node) => node.type === "task").map((node) => [node.id, node.record]));
     for (const node of currentNodes.filter((item) => item.type === "task")) {
-      graph.getCellById(node.id)?.attr("body/fill", node.record.cardFill || taskFill(node.record, currentEdges, taskById));
+      const fill = node.record.cardFill || taskFill(node.record, currentEdges, taskById);
+      const cell = graph.getCellById(node.id);
+      cell?.attr("body/fill", fill);
+      if (cell && !node.record.cardMeta) cell.attr("status/text", `● ${taskStatusLabel(node.record, fill)}`);
     }
     callbacks.onEdgesChange([...uniqueEdges.values()]);
   }
@@ -555,7 +590,17 @@ export function createFlowchart(container, callbacks) {
     const isShared = !isDeliverable && ((node.record.projectLinks || []).length > 0 || sharedEdgeCount > 1 || (node.record.sharedDeliverableIds || []).length > 0);
     const due = node.record.cardFooter ? node.record.cardFooter : isProject ? "INÍCIO DO PLANO" : isDeliverable ? (isCompleted ? `✓ CONCLUÍDO ${(node.record.completedAt || "").split("-").reverse().join("/")}` : "ENTREGÁVEL") : (node.record.end ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${node.record.end}T12:00:00`)).replace(" de ", "/").replace(".", "") : "Sem data");
     const title = wrapNodeTitle(node.record.name);
-    const meta = node.record.cardMeta ? node.record.cardMeta : isProject ? "PROJETO" : isDeliverable ? "ALVO DE ENTREGA" : isExternal ? `TIME · ${teamLabel || "Sem atribuição"}   ◆ ${priority}` : `${assignee ? `♙ ${assignee}` : "♙ Sem responsável"}   ◆ ${priority}${isShared ? " · COMPARTILHADO" : ""}`;
+    // Card de atividade (fora do editor de workflow): responsável explícito, status em texto, prazo com rótulo e selo de prioridade
+    const isTaskCard = node.type === "task" && !node.record.cardMeta;
+    const peopleNames = node.record.people || [];
+    const responsible = peopleNames.length > 1 ? `${peopleNames[0].split(" ")[0]} +${peopleNames.length - 1}` : peopleNames[0];
+    const meta = node.record.cardMeta ? node.record.cardMeta : isProject ? "PROJETO" : isDeliverable ? "ALVO DE ENTREGA"
+      : isExternal ? `Time externo: ${teamLabel || "sem time"}${isShared ? " · Compartilhada" : ""}`
+      : `${responsible ? `Responsável: ${responsible}` : "Sem responsável"}${isShared ? " · Compartilhada" : ""}`;
+    const seal = isTaskCard ? prioritySeal(priority) : null;
+    const sealWidth = seal ? seal.text.length * 5.6 + 12 : 0;
+    const deadline = isTaskCard ? taskDeadline(node.record) : null;
+    const hasBadge = Boolean(node.record.cardBadge);
     graph.addNode({
       id: node.id,
       shape: "rect",
@@ -567,12 +612,17 @@ export function createFlowchart(container, callbacks) {
       attrs: {
         body: { x: 0, y: 0, width: NODE_WIDTH, height: BLOCK_HEIGHT, fill, stroke: isProject ? "#17677a" : isDeliverable ? "#3e737d" : "#6e8881", strokeWidth: isProject ? 2 : 1.4, rx: 7, ry: 7, magnet: false,         cursor: "grab" },
         label: { text: title, refX: 14, refY: 12, textAnchor: "start", textVerticalAnchor: "top", fontSize: 12, fontWeight: 700, lineHeight: "16px", fill: "#23342f", textWrap: { width: NODE_WIDTH - 52, height: 36, ellipsis: true } },
-        teamIndicator: { text: isExternal ? "↗" : "", refX: 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 10, fontWeight: 700, fill: "#17677a" },
-        meta: { text: meta, refX: isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: 9, fill: "#52645e", textWrap: { width: NODE_WIDTH - (isExternal ? 42 : 28), height: 18, ellipsis: true } },
-        priority: { text: isProject || isDeliverable ? "" : priorityIcon(priority), refX: NODE_WIDTH - 23, refY: 54, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: priorityColor(priority) },
+        teamIndicator: { text: isTaskCard ? (isExternal ? "⇱" : "♙") : isExternal ? "↗" : "", refX: 14, refY: isTaskCard ? 54 : 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: isTaskCard ? 11 : 10, fontWeight: 700, fill: "#17677a" },
+        meta: { text: meta, refX: isTaskCard || isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: isTaskCard ? 10 : 9, fill: "#3f524b", textWrap: { width: NODE_WIDTH - (isTaskCard || isExternal ? 42 : 28) - (seal ? sealWidth + 6 : 0), height: 18, ellipsis: true } },
+        priority: { text: isProject || isDeliverable || isTaskCard ? "" : priorityIcon(priority), refX: NODE_WIDTH - 23, refY: 54, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 11, fontWeight: 700, fill: priorityColor(priority) },
+        sealBox: seal ? { x: NODE_WIDTH - 12 - sealWidth, y: 51, width: sealWidth, height: 17, rx: 8, ry: 8, fill: seal.fill, stroke: seal.color, strokeWidth: 0.8 } : { width: 0, height: 0, fill: "none", stroke: "none" },
+        sealText: { text: seal ? seal.text : "", refX: NODE_WIDTH - 12 - sealWidth / 2, refY: 55, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 9, fontWeight: 700, fill: seal?.color || "none" },
+        status: { text: isTaskCard ? `● ${taskStatusLabel(node.record, fill)}` : "", refX: hasBadge ? 32 : 14, refY: 94, textAnchor: "start", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: "#2f4640" },
         // cardBadge: marca discreta no canto inferior esquerdo (ex.: ⇄ atividade criada por workflow)
         badge: { text: node.record.cardBadge || "", refX: 14, refY: 93, textAnchor: "start", textVerticalAnchor: "top", fontSize: 13, fontWeight: 700, fill: "#17677a", cursor: node.record.cardBadge ? "pointer" : "default" },
-        date: { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
+        date: isTaskCard
+          ? { text: deadline.text, refX: NODE_WIDTH - 36, refY: 94, textAnchor: "end", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: deadline.color }
+          : { text: due, refX: NODE_WIDTH / 2, refY: 94, textAnchor: "middle", textVerticalAnchor: "top", fontSize: 10, fontWeight: 650, fill: isProject || isDeliverable ? "#336671" : "#596a62" },
         handle: { x: NODE_WIDTH - 28, y: 6, width: 22, height: 18, rx: 4, ry: 4, fill: "#ffffffb0", stroke: "#9db3ad", strokeWidth: 1, cursor: "move" },
         handleIcon: { text: "⠿", refX: NODE_WIDTH - 17, refY: 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#52645e", cursor: "move", pointerEvents: "none" },
         connector: { x: NODE_WIDTH - 28, y: NODE_HEIGHT - 24, width: 22, height: 18, rx: 4, ry: 4, fill: node.type === "task" ? "#ffffffb0" : "none", stroke: node.type === "task" ? "#2784f5" : "none", strokeWidth: 1, cursor: "crosshair", magnet: node.type === "task" },
@@ -584,11 +634,14 @@ export function createFlowchart(container, callbacks) {
         { tagName: "text", selector: "teamIndicator" },
         { tagName: "text", selector: "meta" },
         { tagName: "text", selector: "priority" },
+        { tagName: "rect", selector: "sealBox" },
+        { tagName: "text", selector: "sealText" },
+        { tagName: "text", selector: "status" },
         { tagName: "text", selector: "badge", className: "flow-workflow-badge" },
         { tagName: "text", selector: "date" },
-        { tagName: "rect", selector: "handle", className: "flow-handle" },
+        { tagName: "rect", selector: "handle", className: "flow-handle", children: [{ tagName: "title", textContent: "Arraste para mover o card" }] },
         { tagName: "text", selector: "handleIcon" },
-        { tagName: "rect", selector: "connector", className: "flow-connector" },
+        { tagName: "rect", selector: "connector", className: "flow-connector", children: node.type === "task" ? [{ tagName: "title", textContent: "Arraste até outra atividade para ligá-las" }] : [] },
         { tagName: "text", selector: "connectorIcon" },
       ],
       data: { type: node.type, recordId: node.record.recordId || node.record.id, visualId: node.id },
