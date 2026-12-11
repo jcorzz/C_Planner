@@ -733,13 +733,28 @@ export function createFlowchart(container, callbacks) {
           tracks.set(node.id, track);
           trackCount = Math.max(trackCount, track + 1);
         }
-        const cells = new Map();
-        for (const node of ordered) {
-          const key = `${tracks.get(node.id)}:${ranks.get(node.id) || 0}`;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(node);
+        // Linha de cada atividade na faixa: segue a linha da atividade anterior (a mais alta, se houver várias);
+        // se estiver ocupada nessa coluna, desce para a próxima linha livre
+        const rows = new Map();
+        const occupied = new Set();
+        const preferredRow = (node) => {
+          const predecessorRows = predecessors.get(node.id).filter((id) => tracks.get(id) === tracks.get(node.id) && rows.has(id)).map((id) => rows.get(id));
+          return predecessorRows.length ? Math.min(...predecessorRows) : 0;
+        };
+        const rankValues = [...new Set(ordered.map((node) => ranks.get(node.id) || 0))].sort((first, second) => first - second);
+        for (const rank of rankValues) {
+          const rankNodes = ordered.filter((node) => (ranks.get(node.id) || 0) === rank)
+            .map((node, index) => ({ node, index, preferred: preferredRow(node) }))
+            .sort((first, second) => first.preferred - second.preferred || first.index - second.index);
+          for (const { node, preferred } of rankNodes) {
+            const track = tracks.get(node.id);
+            let row = preferred;
+            while (occupied.has(`${track}:${rank}:${row}`)) row += 1;
+            occupied.add(`${track}:${rank}:${row}`);
+            rows.set(node.id, row);
+          }
         }
-        const trackRows = Array.from({ length: Math.max(1, trackCount) }, (_, track) => Math.max(1, ...[...cells].filter(([key]) => key.startsWith(`${track}:`)).map(([, list]) => list.length)));
+        const trackRows = Array.from({ length: Math.max(1, trackCount) }, (_, track) => Math.max(1, ...ordered.filter((node) => tracks.get(node.id) === track).map((node) => rows.get(node.id) + 1)));
         const trackTops = trackRows.map((_, track) => trackRows.slice(0, track).reduce((total, rows) => total + rows * (NODE_HEIGHT + 35), 0));
         const pathRows = trackRows.reduce((total, rows) => total + rows, 0);
         const pathHeight = Math.max(NODE_HEIGHT + 34, pathRows * (NODE_HEIGHT + 35) + 12);
@@ -750,10 +765,7 @@ export function createFlowchart(container, callbacks) {
           positions[node.id] = stored ? { ...stored, y: stored.y + phaseShift } : fallback;
           contentBottom = Math.max(contentBottom, positions[node.id].y + NODE_HEIGHT);
         };
-        for (const [key, cellNodes] of cells) {
-          const [track, rank] = key.split(":").map(Number);
-          cellNodes.forEach((node, row) => placeNode(node, rank, trackTops[track] + row * (NODE_HEIGHT + 35)));
-        }
+        for (const node of ordered) placeNode(node, ranks.get(node.id) || 0, trackTops[tracks.get(node.id)] + rows.get(node.id) * (NODE_HEIGHT + 35));
         if (deliverableNode) placeNode(deliverableNode, highestTaskRank + 1, 0);
         pathTop += pathHeight + 10;
         laneHeight += pathHeight + 10;
