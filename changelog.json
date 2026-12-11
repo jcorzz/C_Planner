@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.8.0",
+		"date": "2026-12-11",
+		"changes": [
+			"Fluxograma: botão Expandir mostra o fluxograma em tela cheia; Esc volta ao normal.",
+			"Card de atividade mais claro: status em texto, responsável ou time externo, prazo com aviso de atraso e selo para prioridade Alta e Crítica.",
+			"Atividades em sequência ficam na mesma linha do fluxograma.",
+			"Ao excluir uma atividade, as anteriores são religadas ao próximo passo; também é possível ligar uma atividade ao entregável e excluir essa linha."
+		]
+	},
+	{
 		"version": "0.7.0",
 		"date": "2026-12-10",
 		"changes": [
