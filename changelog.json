@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.10.0",
+		"date": "2026-12-11",
+		"changes": [
+			"Workflows: botão Duplicar cria uma cópia independente do workflow, com atividades, ligações e posições.",
+			"Tabela do time: filtros rápidos Meu time e Time terceiro; o aviso e o filtro de envio pendente consideram só atividades em andamento.",
+			"Fluxograma: a linha do projeto aparece só nas atividades que começam o caminho e se ajusta ao ligar ou excluir atividades.",
+			"Fluxograma: cursor de mão nítido em qualquer escala de tela, com contorno preto."
+		]
+	},
+	{
 		"version": "0.9.0",
 		"date": "2026-12-11",
 		"changes": [
