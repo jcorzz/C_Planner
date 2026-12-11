@@ -53,6 +53,10 @@
 .state-not-started { background: #e8ecea; }.state-ready { background: #fbefc7; }.state-progress { background: #f5c27d; }.state-done { background: #d8eee0; }.state-blocked { background: #b8bfbd; }.state-cancelled { background: #e8aaa6; }
 .flow-canvas-wrap { position: relative; min-height: 440px; height: calc(100vh - 300px); max-height: 760px; overflow: hidden; border: 1px solid #e1e7e1; border-radius: 0 0 7px 7px; background: #fbfcfa; }
 .flow-canvas { width: 100%; height: 100%; min-height: 440px; }
+/* Cursor de mão do fluxograma: imagens próprias (branco com contorno preto) em várias resoluções,
+   para ficar nítido em qualquer escala de tela do Windows; a mão padrão do navegador fica como reserva */
+body .x6-graph.x6-graph-pannable, body .x6-graph .flow-card-body { cursor: url("./assets/cursors/mao-aberta@1x.png") 15 15, grab; cursor: image-set(url("./assets/cursors/mao-aberta@1x.png") 1x, url("./assets/cursors/mao-aberta@1_25x.png") 1.25x, url("./assets/cursors/mao-aberta@1_5x.png") 1.5x, url("./assets/cursors/mao-aberta@1_75x.png") 1.75x, url("./assets/cursors/mao-aberta@2x.png") 2x, url("./assets/cursors/mao-aberta@3x.png") 3x) 15 15, grab; }
+body .x6-graph.x6-graph-panning, body .x6-graph.x6-graph-panning .flow-card-body { cursor: url("./assets/cursors/mao-fechada@1x.png") 15 15, grabbing; cursor: image-set(url("./assets/cursors/mao-fechada@1x.png") 1x, url("./assets/cursors/mao-fechada@1_25x.png") 1.25x, url("./assets/cursors/mao-fechada@1_5x.png") 1.5x, url("./assets/cursors/mao-fechada@1_75x.png") 1.75x, url("./assets/cursors/mao-fechada@2x.png") 2x, url("./assets/cursors/mao-fechada@3x.png") 3x) 15 15, grabbing; }
 /* Modo expandido: o fluxograma ocupa a janela inteira */
 body.flow-expanded .sidebar, body.flow-expanded .topbar, body.flow-expanded .app-footer { display: none; }
 body.flow-expanded .main-content { padding: 0 14px; }

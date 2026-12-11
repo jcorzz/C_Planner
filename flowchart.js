@@ -615,7 +615,7 @@ export function createFlowchart(container, callbacks) {
       height: NODE_HEIGHT,
       zIndex: isProject ? 4 : isDeliverable ? 3 : 2,
       attrs: {
-        body: { x: 0, y: 0, width: NODE_WIDTH, height: BLOCK_HEIGHT, fill, stroke: isProject ? "#17677a" : isDeliverable ? "#3e737d" : "#6e8881", strokeWidth: isProject ? 2 : 1.4, rx: 7, ry: 7, magnet: false,         cursor: "grab" },
+        body: { x: 0, y: 0, width: NODE_WIDTH, height: BLOCK_HEIGHT, fill, stroke: isProject ? "#17677a" : isDeliverable ? "#3e737d" : "#6e8881", strokeWidth: isProject ? 2 : 1.4, rx: 7, ry: 7, magnet: false },
         label: { text: title, refX: 14, refY: 12, textAnchor: "start", textVerticalAnchor: "top", fontSize: 12, fontWeight: 700, lineHeight: "16px", fill: "#23342f", textWrap: { width: NODE_WIDTH - 52, height: 36, ellipsis: true } },
         teamIndicator: { text: isTaskCard ? (isExternal ? "⇱" : "♙") : isExternal ? "↗" : "", refX: 14, refY: isTaskCard ? 54 : 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: isTaskCard ? 11 : 10, fontWeight: 700, fill: "#17677a" },
         meta: { text: meta, refX: isTaskCard || isExternal ? 28 : 14, refY: 55, textAnchor: "start", textVerticalAnchor: "top", fontSize: isTaskCard ? 10 : 9, fill: "#3f524b", textWrap: { width: NODE_WIDTH - (isTaskCard || isExternal ? 42 : 28) - (seal ? sealWidth + 6 : 0), height: 18, ellipsis: true } },
@@ -634,7 +634,8 @@ export function createFlowchart(container, callbacks) {
         connectorIcon: { text: node.type === "task" ? "⇢" : "", refX: NODE_WIDTH - 17, refY: NODE_HEIGHT - 15, textAnchor: "middle", textVerticalAnchor: "middle", fontSize: 13, fill: "#2784f5", pointerEvents: "none" },
       },
       markup: [
-        { tagName: "rect", selector: "body" },
+        // flow-card-body: cursor de mão definido no theme.css
+        { tagName: "rect", selector: "body", className: "flow-card-body" },
         { tagName: "text", selector: "label" },
         { tagName: "text", selector: "teamIndicator" },
         { tagName: "text", selector: "meta" },
