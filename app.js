@@ -1197,12 +1197,13 @@ function renderSecondary(view) {
   if (view === "projects") {
     const filteredProjects = projects.filter((project) => projectListFilter === "Todos" || project.status === projectListFilter);
     const sortedProjects = [...filteredProjects].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-    target.innerHTML = `<div class="secondary-heading"><div class="secondary-heading-actions"><select class="project-status-filter" id="project-list-filter" aria-label="Filtrar situação dos projetos"><option ${projectListFilter === "Ativo" ? "selected" : ""}>Ativo</option><option ${projectListFilter === "Encerrado" ? "selected" : ""}>Encerrado</option><option ${projectListFilter === "Todos" ? "selected" : ""}>Todos</option></select><button class="button button-primary" id="new-project-button"><span class="button-symbol">＋</span> Novo projeto</button></div></div><div class="secondary-list">${sortedProjects.length ? sortedProjects.map((project) => { const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id)); const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === project.id).length; return `<div class="secondary-row project-row" data-edit-project="${escapeHtml(project.id)}" tabindex="0"><div><strong>${escapeHtml(project.name)}</strong><span class="status-pill ${project.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(project.status)}</span><small>${projectTasks.length} atividades · ${deliverableCount} entregáveis${project.requester ? ` · Solicitante: ${escapeHtml(project.requester)}` : ""}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-export-project="${escapeHtml(project.id)}">Exportar PDF</button><details class="phase-menu"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" data-open-flow="${escapeHtml(project.id)}">Fluxograma</button><button type="button" data-edit-project="${escapeHtml(project.id)}">Editar</button><button type="button" class="danger delete-project-button" data-delete-project="${escapeHtml(project.id)}">Excluir</button></div></details></div></div>`; }).join("") : `<div class="secondary-empty">Nenhum projeto ${projectListFilter === "Todos" ? "cadastrado" : projectListFilter.toLocaleLowerCase("pt-BR")}.</div>`}</div>`;
+    target.innerHTML = `<div class="secondary-heading"><div class="secondary-heading-actions"><select class="project-status-filter" id="project-list-filter" aria-label="Filtrar situação dos projetos"><option ${projectListFilter === "Ativo" ? "selected" : ""}>Ativo</option><option ${projectListFilter === "Encerrado" ? "selected" : ""}>Encerrado</option><option ${projectListFilter === "Todos" ? "selected" : ""}>Todos</option></select>${shareMenuHtml()}<button class="button button-primary" id="new-project-button"><span class="button-symbol">＋</span> Novo projeto</button></div></div><div class="secondary-list">${sortedProjects.length ? sortedProjects.map((project) => { const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id)); const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === project.id).length; return `<div class="secondary-row project-row" data-edit-project="${escapeHtml(project.id)}" tabindex="0"><div><strong>${escapeHtml(project.name)}</strong><span class="status-pill ${project.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(project.status)}</span><small>${projectTasks.length} atividades · ${deliverableCount} entregáveis${project.requester ? ` · Solicitante: ${escapeHtml(project.requester)}` : ""}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-export-project="${escapeHtml(project.id)}">Exportar PDF</button><details class="phase-menu"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" data-open-flow="${escapeHtml(project.id)}">Fluxograma</button><button type="button" data-edit-project="${escapeHtml(project.id)}">Editar</button><button type="button" class="danger delete-project-button" data-delete-project="${escapeHtml(project.id)}">Excluir</button></div></details></div></div>`; }).join("") : `<div class="secondary-empty">Nenhum projeto ${projectListFilter === "Todos" ? "cadastrado" : projectListFilter.toLocaleLowerCase("pt-BR")}.</div>`}</div>`;
     target.querySelector("#project-list-filter").addEventListener("change", (event) => {
       projectListFilter = event.target.value;
       renderSecondary("projects");
     });
     target.querySelector("#new-project-button").addEventListener("click", () => openProjectDialog());
+    bindShareMenu(target, () => "projects");
     target.querySelectorAll("[data-open-flow]").forEach((button) => button.addEventListener("click", () => {
       selectedFlowProjectId = button.dataset.openFlow;
       setView("flowchart");
@@ -1310,12 +1311,13 @@ function renderPeopleView(target) {
     ? sortRegistry(people).map((person) => registryRow(person, "person", personTasks(person), [`${escapeHtml(person.capacityHoursPerDay || 8)} h/dia`])).join("")
     : sortRegistry(teams).map((team) => registryRow(team, "team", teamTasks(team), [escapeHtml(teamChannels(team).map((channel) => channelTypeLabel(channel.type)).join(" · ") || "Sem forma de envio")])).join("");
   const description = isPeople ? "Pessoas do seu time que podem ser responsáveis por atividades." : "Equipes externas que podem executar atividades para o seu time.";
-  target.innerHTML = `<div class="project-tabs people-tabs" role="tablist" aria-label="Cadastros de pessoas">${tab("people", "Meu time", people.length)}${tab("teams", "Times externos", teams.length)}</div><div class="secondary-heading people-heading"><p class="section-description">${description}</p><button class="button button-primary" id="new-registry-button"><span class="button-symbol">＋</span> ${isPeople ? "Nova pessoa" : "Novo time"}</button></div><div class="secondary-list">${rows || `<div class="secondary-empty">${isPeople ? "Nenhuma pessoa cadastrada." : "Nenhum time externo cadastrado."}</div>`}</div>`;
+  target.innerHTML = `<div class="project-tabs people-tabs" role="tablist" aria-label="Cadastros de pessoas">${tab("people", "Meu time", people.length)}${tab("teams", "Times externos", teams.length)}</div><div class="secondary-heading people-heading"><p class="section-description">${description}</p><div class="secondary-heading-actions">${shareMenuHtml()}<button class="button button-primary" id="new-registry-button"><span class="button-symbol">＋</span> ${isPeople ? "Nova pessoa" : "Novo time"}</button></div></div><div class="secondary-list">${rows || `<div class="secondary-empty">${isPeople ? "Nenhuma pessoa cadastrada." : "Nenhum time externo cadastrado."}</div>`}</div>`;
   target.querySelectorAll("[data-people-tab]").forEach((button) => button.addEventListener("click", () => {
     peopleTab = button.dataset.peopleTab;
     renderSecondary("people");
   }));
   target.querySelector("#new-registry-button").addEventListener("click", () => (isPeople ? openPersonDialog() : openTeamDialog()));
+  bindShareMenu(target, () => (peopleTab === "teams" ? "teams" : "people"));
   target.querySelectorAll("[data-registry-edit]").forEach((button) => button.addEventListener("click", () => (button.dataset.registryEdit === "person" ? openPersonDialog(button.dataset.id) : openTeamDialog(button.dataset.id))));
   target.querySelectorAll("[data-registry-toggle]").forEach((button) => button.addEventListener("click", () => toggleRegistryActive(button.dataset.registryToggle, button.dataset.id)));
   target.querySelectorAll("[data-registry-remove]").forEach((button) => button.addEventListener("click", () => removeRegistryItem(button.dataset.registryRemove, button.dataset.id)));
@@ -3328,6 +3330,347 @@ function exportBackup() {
   showToast("Backup exportado.");
 }
 
+// ===== Compartilhar cadastros: enviar e receber projetos, workflows, pessoas e times sem o backup completo =====
+const SHARE_FORMAT = "c-planner-compartilhamento";
+const SHARE_GROUPS = { projects: "Projetos", workflows: "Workflows", people: "Pessoas", teams: "Times externos" };
+const sameRegistryName = (first, second) => String(first || "").trim().toLocaleLowerCase("pt-BR") === String(second || "").trim().toLocaleLowerCase("pt-BR");
+const registryFingerprint = (item) => JSON.stringify(Object.keys(item || {}).filter((key) => key !== "id").sort().map((key) => [key, item[key]]));
+
+function shareMenuHtml() {
+  return `<details class="share-menu"><summary class="button button-secondary">⇄ Compartilhar</summary><div class="share-menu-list"><button type="button" data-share-send>Enviar cadastros…</button><button type="button" data-share-receive>Receber cadastros…</button></div></details>`;
+}
+
+function bindShareMenu(root, focusGroup) {
+  root.querySelectorAll(".share-menu").forEach((menu) => {
+    menu.querySelector("[data-share-send]").addEventListener("click", () => { menu.removeAttribute("open"); openShareSendDialog(focusGroup()); });
+    menu.querySelector("[data-share-receive]").addEventListener("click", () => { menu.removeAttribute("open"); pickShareFile(focusGroup()); });
+  });
+}
+
+function shareGroupOrder(focus) {
+  return [focus, ...Object.keys(SHARE_GROUPS).filter((key) => key !== focus)].filter((key) => SHARE_GROUPS[key]);
+}
+
+// Projeto com tudo o que o fluxograma precisa: entregáveis, atividades próprias, ligações e posições
+function projectShareBundle(project) {
+  const projectDeliverables = deliverables.filter((item) => item.projectId === project.id);
+  const deliverableIds = new Set(projectDeliverables.map((item) => item.id));
+  const projectTasks = tasks.filter((task) => task.project === project.name)
+    .map((task) => ({ ...task, projectLinks: [], sharedDeliverableIds: (task.sharedDeliverableIds || []).filter((id) => deliverableIds.has(id)) }));
+  const belongs = projectNodeMatcher(project.id, projectTasks.map((task) => task.id), [...deliverableIds]);
+  return {
+    project,
+    deliverables: projectDeliverables,
+    tasks: projectTasks,
+    graphEdges: graphEdges.filter((edge) => belongs(edge.source) && belongs(edge.target)),
+    graphPositions: Object.fromEntries(Object.entries(graphPositions).filter(([key]) => belongs(key))),
+  };
+}
+
+function projectNodeMatcher(projectId, taskIds, deliverableIds) {
+  const nodeIds = new Set([`project:${projectId}`, ...taskIds.map((id) => `task:${id}`), ...deliverableIds.map((id) => `deliverable:${id}`)]);
+  return (key) => {
+    if (nodeIds.has(key) || key.startsWith(`phase:${projectId}:`)) return true;
+    const [type, id] = key.split(":");
+    return nodeIds.has(`${type}:${id}`);
+  };
+}
+
+function referencedRegistry(projectBundles, workflowList) {
+  const personNames = new Set();
+  const teamIds = new Set();
+  const collect = (item) => {
+    (item.people || []).forEach((name) => personNames.add(String(name).toLocaleLowerCase("pt-BR")));
+    (item.teamIds || []).forEach((id) => teamIds.add(id));
+    (item.handoffs || []).forEach((handoff) => teamIds.add(handoff.teamId));
+  };
+  projectBundles.forEach((bundle) => bundle.tasks.forEach(collect));
+  workflowList.forEach((workflow) => (workflow.activities || []).forEach(collect));
+  return { personNames, teamIds };
+}
+
+// Lista com caixas de seleção por grupo; `extra` acrescenta situação e escolhas de cada item (recebimento)
+function shareListHtml(groups, order) {
+  return order.filter((key) => groups[key]?.items.length).map((key) => {
+    const group = groups[key];
+    const items = group.items.map((item, index) => `<div class="share-item${item.disabled ? " is-disabled" : ""}"><label><input type="checkbox" data-group="${key}" data-index="${index}" ${item.checked ? "checked" : ""} ${item.disabled ? "disabled" : ""} /><span><strong>${escapeHtml(item.label)}</strong>${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}</span></label>${item.extra || ""}</div>`).join("");
+    return `<section class="share-group"><label class="share-group-title"><input type="checkbox" data-group-all="${key}" /> ${escapeHtml(SHARE_GROUPS[key])} <span>(${group.items.length})</span></label><div class="share-items">${items}</div></section>`;
+  }).join("") || `<p class="confirm-message">Não há cadastros para mostrar.</p>`;
+}
+
+function openRegistryShareDialog({ title, description, groups, order, confirmLabel, onConfirm }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "task-dialog entity-dialog registry-share-dialog";
+  dialog.innerHTML = `<form method="dialog"><div class="dialog-header"><div><h2>${escapeHtml(title)}</h2><p class="share-description">${escapeHtml(description)}</p></div></div><label class="share-select-all"><input type="checkbox" data-select-all /> Selecionar tudo</label><div class="share-list">${shareListHtml(groups, order)}</div><div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel>Cancelar</button><button class="button button-primary" type="submit">${escapeHtml(confirmLabel)}</button></div></form>`;
+  const itemBoxes = () => [...dialog.querySelectorAll("input[data-group]:not(:disabled)")];
+  const syncAll = () => {
+    for (const box of dialog.querySelectorAll("[data-group-all]")) {
+      const boxes = itemBoxes().filter((item) => item.dataset.group === box.dataset.groupAll);
+      box.checked = boxes.length > 0 && boxes.every((item) => item.checked);
+      box.indeterminate = boxes.some((item) => item.checked) && !box.checked;
+      box.disabled = !boxes.length;
+    }
+    const all = itemBoxes();
+    const selectAll = dialog.querySelector("[data-select-all]");
+    selectAll.checked = all.length > 0 && all.every((item) => item.checked);
+    selectAll.indeterminate = all.some((item) => item.checked) && !selectAll.checked;
+  };
+  dialog.addEventListener("change", (event) => {
+    if (event.target.matches("[data-select-all]")) itemBoxes().forEach((box) => { box.checked = event.target.checked; });
+    if (event.target.matches("[data-group-all]")) itemBoxes().filter((box) => box.dataset.group === event.target.dataset.groupAll).forEach((box) => { box.checked = event.target.checked; });
+    syncAll();
+  });
+  syncAll();
+  dialog.querySelector("form").addEventListener("submit", (event) => {
+    const selection = Object.fromEntries(Object.keys(SHARE_GROUPS).map((key) => [key, new Map()]));
+    for (const box of itemBoxes().filter((item) => item.checked)) {
+      const mode = dialog.querySelector(`select[data-mode-group="${box.dataset.group}"][data-mode-index="${box.dataset.index}"]`)?.value || "";
+      selection[box.dataset.group].set(Number(box.dataset.index), mode);
+    }
+    if (![...Object.values(selection)].some((map) => map.size)) {
+      event.preventDefault();
+      showToast("Selecione pelo menos um item.");
+      return;
+    }
+    onConfirm(selection);
+  });
+  dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function openShareSendDialog(focus) {
+  const sortedProjects = [...projects].sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  const sortedWorkflows = [...workflows].sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  const sortedPeople = sortRegistry(people);
+  const sortedTeams = sortRegistry(teams);
+  const groups = {
+    projects: { items: sortedProjects.map((project) => ({ label: project.name, detail: `${tasks.filter((task) => task.project === project.name).length} atividades · ${deliverables.filter((item) => item.projectId === project.id).length} entregáveis · ${project.status}` })) },
+    workflows: { items: sortedWorkflows.map((workflow) => ({ label: workflow.name, detail: `${(workflow.activities || []).length} atividades` })) },
+    people: { items: sortedPeople.map((person) => ({ label: person.name, detail: isRegistryActive(person) ? "" : "Inativa" })) },
+    teams: { items: sortedTeams.map((team) => ({ label: team.name, detail: isRegistryActive(team) ? "" : "Inativo" })) },
+  };
+  openRegistryShareDialog({
+    title: "Enviar cadastros",
+    description: "Escolha o que compartilhar. Tudo vai num único arquivo para enviar a outra pessoa. Pessoas e times usados nos projetos e workflows escolhidos vão junto.",
+    groups,
+    order: shareGroupOrder(focus),
+    confirmLabel: "Gerar arquivo",
+    onConfirm: (selection) => {
+      const bundles = [...selection.projects.keys()].map((index) => projectShareBundle(sortedProjects[index]));
+      const chosenWorkflows = [...selection.workflows.keys()].map((index) => sortedWorkflows[index]);
+      const referenced = referencedRegistry(bundles, chosenWorkflows);
+      const chosenPeople = sortedPeople.filter((person, index) => selection.people.has(index) || referenced.personNames.has(person.name.toLocaleLowerCase("pt-BR")));
+      const chosenTeams = sortedTeams.filter((team, index) => selection.teams.has(index) || referenced.teamIds.has(team.id));
+      const payload = { format: SHARE_FORMAT, version: 1, exportedAt: new Date().toISOString(), projects: bundles, workflows: chosenWorkflows, people: chosenPeople, teams: chosenTeams };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const singleName = bundles.length === 1 && !chosenWorkflows.length ? `-${bundles[0].project.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLocaleLowerCase("pt-BR")}` : "";
+      downloadBlob(blob, `c-planner-compartilhamento${singleName}-${new Date().toISOString().slice(0, 10)}.json`);
+      const parts = [[bundles.length, "projeto", "projetos"], [chosenWorkflows.length, "workflow", "workflows"], [chosenPeople.length, "pessoa", "pessoas"], [chosenTeams.length, "time", "times"]]
+        .filter(([count]) => count).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+      showToast(`Arquivo gerado com ${parts.join(", ")}.`);
+    },
+  });
+}
+
+function pickShareFile(focus) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/json,.json";
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      showToast("Não foi possível ler esse arquivo. Confira se é um compartilhamento do C_Planner.");
+      return;
+    }
+    if (data?.format === "plano-de-projetos-backup") {
+      showToast("Esse arquivo é um backup completo. Para importá-lo, use Configurações e backup › Importar backup.");
+      return;
+    }
+    if (data?.format !== SHARE_FORMAT) {
+      showToast("Esse arquivo não é um compartilhamento do C_Planner.");
+      return;
+    }
+    openShareReceiveDialog({
+      projects: Array.isArray(data.projects) ? data.projects.filter((bundle) => bundle?.project?.id && bundle.project.name) : [],
+      workflows: Array.isArray(data.workflows) ? data.workflows.filter((workflow) => workflow?.id && workflow.name) : [],
+      people: Array.isArray(data.people) ? data.people.filter((person) => person?.name) : [],
+      teams: Array.isArray(data.teams) ? data.teams.filter((team) => team?.id && team.name) : [],
+    }, focus);
+  });
+  input.click();
+}
+
+function shareStatusPill(text, kind) {
+  return `<span class="share-status share-status-${kind}">${escapeHtml(text)}</span>`;
+}
+
+function shareModeSelect(group, index) {
+  return `<select class="share-mode" data-mode-group="${group}" data-mode-index="${index}" aria-label="O que fazer com o cadastro que já existe"><option value="replace">Substituir o meu</option><option value="copy">Importar como cópia</option></select>`;
+}
+
+function openShareReceiveDialog(data, focus) {
+  const localProject = (bundle) => projects.find((item) => item.id === bundle.project.id) || projects.find((item) => sameRegistryName(item.name, bundle.project.name));
+  const localWorkflow = (workflow) => workflows.find((item) => item.id === workflow.id) || workflows.find((item) => sameRegistryName(item.name, workflow.name));
+  const registryItem = (item, local, female) => {
+    if (!local) return { label: item.name, checked: true, extra: shareStatusPill(female ? "Nova" : "Novo", "new") };
+    if (registryFingerprint(item) === registryFingerprint({ ...local, name: item.name })) return { label: item.name, checked: false, disabled: true, extra: shareStatusPill(female ? "Igual à sua" : "Igual ao seu", "same") };
+    return { label: item.name, detail: "Marque para atualizar o seu cadastro com estes dados", checked: true, extra: shareStatusPill(female ? "Diferente da sua" : "Diferente do seu", "diff") };
+  };
+  const groups = {
+    projects: { items: data.projects.map((bundle, index) => {
+      const local = localProject(bundle);
+      return { label: bundle.project.name, detail: `${(bundle.tasks || []).length} atividades · ${(bundle.deliverables || []).length} entregáveis`, checked: true, extra: local ? `${shareStatusPill(`Já existe${sameRegistryName(local.name, bundle.project.name) ? "" : `: ${local.name}`}`, "diff")}${shareModeSelect("projects", index)}` : shareStatusPill("Novo", "new") };
+    }) },
+    workflows: { items: data.workflows.map((workflow, index) => {
+      const local = localWorkflow(workflow);
+      return { label: workflow.name, detail: `${(workflow.activities || []).length} atividades`, checked: true, extra: local ? `${shareStatusPill("Já existe", "diff")}${shareModeSelect("workflows", index)}` : shareStatusPill("Novo", "new") };
+    }) },
+    people: { items: data.people.map((person) => registryItem(person, people.find((item) => sameRegistryName(item.name, person.name)), true)) },
+    teams: { items: data.teams.map((team) => registryItem(team, teams.find((item) => sameRegistryName(item.name, team.name)), false)) },
+  };
+  openRegistryShareDialog({
+    title: "Receber cadastros",
+    description: "Escolha o que importar. Nada além dos itens marcados muda nos seus dados. Pessoas e times usados nos projetos e workflows importados são adicionados se você ainda não os tiver.",
+    groups,
+    order: shareGroupOrder(focus),
+    confirmLabel: "Importar",
+    onConfirm: (selection) => applyShareImport(data, selection, { localProject, localWorkflow }),
+  });
+}
+
+function uniqueRegistryName(base, list) {
+  let name = base;
+  for (let counter = 2; list.some((item) => sameRegistryName(item.name, name)); counter += 1) name = `${base} ${counter}`;
+  return name;
+}
+
+function applyShareImport(data, selection, { localProject, localWorkflow }) {
+  const chosenProjects = [...selection.projects].map(([index, mode]) => ({ bundle: data.projects[index], local: localProject(data.projects[index]), mode }));
+  const chosenWorkflows = [...selection.workflows].map(([index, mode]) => ({ workflow: data.workflows[index], local: localWorkflow(data.workflows[index]), mode }));
+  const required = referencedRegistry(chosenProjects.map(({ bundle }) => ({ tasks: bundle.tasks || [] })), chosenWorkflows.map(({ workflow }) => workflow));
+  const counts = { projects: 0, workflows: 0, added: 0, updated: 0, automatic: 0 };
+
+  // Times: ligados pelo id; o time recebido passa a apontar para o cadastro local de mesmo nome
+  const teamIdMap = new Map();
+  data.teams.forEach((team, index) => {
+    const local = teams.find((item) => sameRegistryName(item.name, team.name));
+    if (local) {
+      teamIdMap.set(team.id, local.id);
+      if (selection.teams.has(index) && registryFingerprint(team) !== registryFingerprint({ ...local, name: team.name })) {
+        teams = teams.map((item) => item.id === local.id ? { ...team, id: local.id, name: local.name } : item);
+        counts.updated += 1;
+      }
+      return;
+    }
+    const isRequired = required.teamIds.has(team.id);
+    if (!selection.teams.has(index) && !isRequired) return;
+    const id = teams.some((item) => item.id === team.id) ? crypto.randomUUID() : team.id;
+    teams = [...teams, { ...team, id }];
+    teamIdMap.set(team.id, id);
+    counts.added += 1;
+    if (!selection.teams.has(index)) counts.automatic += 1;
+  });
+  const mapTeamIds = (ids) => (ids || []).map((id) => teamIdMap.get(id) || (teams.some((team) => team.id === id) ? id : null)).filter(Boolean);
+
+  // Pessoas: as atividades usam o nome, então o nome local é mantido
+  data.people.forEach((person, index) => {
+    const local = people.find((item) => sameRegistryName(item.name, person.name));
+    if (local) {
+      if (selection.people.has(index) && registryFingerprint(person) !== registryFingerprint({ ...local, name: person.name })) {
+        people = people.map((item) => item === local ? { ...person, id: local.id, name: local.name } : item);
+        counts.updated += 1;
+      }
+      return;
+    }
+    const isRequired = required.personNames.has(person.name.toLocaleLowerCase("pt-BR"));
+    if (!selection.people.has(index) && !isRequired) return;
+    const id = person.id && !people.some((item) => item.id === person.id) ? person.id : crypto.randomUUID();
+    people = [...people, { ...person, id }];
+    counts.added += 1;
+    if (!selection.people.has(index)) counts.automatic += 1;
+  });
+
+  for (const { workflow, local, mode } of chosenWorkflows) {
+    const imported = { ...workflow, activities: (workflow.activities || []).map((activity) => ({ ...activity, teamIds: mapTeamIds(activity.teamIds) })) };
+    if (local && mode === "replace") {
+      workflows = workflows.map((item) => item.id === local.id ? { ...imported, id: local.id } : item);
+    } else {
+      const copy = Boolean(local);
+      const id = copy || workflows.some((item) => item.id === workflow.id) ? crypto.randomUUID() : workflow.id;
+      workflows = [...workflows, { ...imported, id, name: copy ? uniqueRegistryName(`${workflow.name} (importado)`, workflows) : workflow.name }];
+    }
+    counts.workflows += 1;
+  }
+
+  for (const { bundle, local, mode } of chosenProjects) {
+    const replace = Boolean(local) && mode === "replace";
+    const copy = Boolean(local) && !replace;
+    if (replace) {
+      // Substituir: sai tudo o que era do projeto local (entregáveis, atividades próprias, ligações e posições)
+      const localDeliverableIds = deliverables.filter((item) => item.projectId === local.id).map((item) => item.id);
+      const localTaskIds = tasks.filter((task) => task.project === local.name).map((task) => task.id);
+      const belongs = projectNodeMatcher(local.id, localTaskIds, localDeliverableIds);
+      deliverables = deliverables.filter((item) => item.projectId !== local.id);
+      tasks = tasks.filter((task) => task.project !== local.name);
+      graphEdges = graphEdges.filter((edge) => !belongs(edge.source) && !belongs(edge.target));
+      graphPositions = Object.fromEntries(Object.entries(graphPositions).filter(([key]) => !belongs(key)));
+    }
+    const projectId = replace ? local.id : copy || projects.some((item) => item.id === bundle.project.id) ? crypto.randomUUID() : bundle.project.id;
+    const otherProjects = projects.filter((item) => !replace || item.id !== local.id);
+    const name = copy ? uniqueRegistryName(`${bundle.project.name} (importado)`, otherProjects) : uniqueRegistryName(bundle.project.name, otherProjects);
+    const freshId = (id, list) => copy || list.some((item) => item.id === id) ? crypto.randomUUID() : id;
+    const deliverableMap = new Map((bundle.deliverables || []).map((item) => [item.id, freshId(item.id, deliverables)]));
+    const taskMap = new Map((bundle.tasks || []).map((task) => [task.id, freshId(task.id, tasks)]));
+    const importedProject = { ...bundle.project, id: projectId, name };
+    projects = replace ? projects.map((item) => item.id === local.id ? importedProject : item) : [...projects, importedProject];
+    deliverables = [...deliverables, ...(bundle.deliverables || []).map((item) => ({ ...item, id: deliverableMap.get(item.id), projectId }))];
+    tasks = [...tasks, ...(bundle.tasks || []).map((task) => ({
+      ...task,
+      id: taskMap.get(task.id),
+      project: name,
+      projectLinks: [],
+      deliverableId: deliverableMap.get(task.deliverableId) || "",
+      sharedDeliverableIds: (task.sharedDeliverableIds || []).map((id) => deliverableMap.get(id)).filter(Boolean),
+      teamIds: mapTeamIds(task.teamIds),
+      handoffs: (task.handoffs || []).filter((handoff) => teamIdMap.has(handoff.teamId) || teams.some((team) => team.id === handoff.teamId)).map((handoff) => ({ ...handoff, teamId: teamIdMap.get(handoff.teamId) || handoff.teamId })),
+    }))];
+    const mapNodeId = (key) => {
+      const [type, id, ...rest] = String(key).split(":");
+      const mapped = type === "project" || type === "phase" ? (id === bundle.project.id ? projectId : null) : type === "task" ? taskMap.get(id) : type === "deliverable" ? deliverableMap.get(id) : null;
+      return mapped ? [type, mapped, ...rest.map((part) => deliverableMap.get(part) || part)].join(":") : null;
+    };
+    for (const edge of bundle.graphEdges || []) {
+      const source = mapNodeId(edge.source);
+      const target = mapNodeId(edge.target);
+      if (source && target) graphEdges.push({ ...edge, source, target });
+    }
+    for (const [key, position] of Object.entries(bundle.graphPositions || {})) {
+      const mapped = mapNodeId(key);
+      if (mapped) graphPositions[mapped] = position;
+    }
+    counts.projects += 1;
+  }
+
+  migrateTaskExecution();
+  migrateDeliverables();
+  migrateProjectPhases();
+  saveAll();
+  renderMetrics();
+  renderTable();
+  if (currentView === "flowchart") renderFlowchart();
+  else if (currentView === "workflows") renderWorkflows();
+  else if (currentView !== "team") renderSecondary(currentView);
+  const parts = [[counts.projects, "projeto", "projetos"], [counts.workflows, "workflow", "workflows"], [counts.added, "cadastro novo", "cadastros novos"], [counts.updated, "cadastro atualizado", "cadastros atualizados"]]
+    .filter(([count]) => count).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+  showToast(`Importado: ${parts.join(", ") || "nada mudou"}.${counts.automatic ? ` ${counts.automatic} ${counts.automatic === 1 ? "pessoa ou time foi adicionado" : "pessoas ou times foram adicionados"} por ser usado nas atividades importadas.` : ""}`);
+}
+
 // Situação dos envios aos times externos: "Enviado", "Pendente", "Parcial (pendente: ...)" ou "N/A" (meu time).
 function handoffSituation(task) {
   if (task.executionType !== "external") return "N/A";
@@ -3715,6 +4058,11 @@ document.querySelector("#apply-workflow-dialog").addEventListener("close", () =>
 });
 document.querySelector("#workflow-delete").addEventListener("click", () => deleteWorkflow(document.querySelector("#workflow-id").value));
 document.querySelector("#workflow-new-button").addEventListener("click", () => openWorkflowDialog());
+bindShareMenu(document.querySelector("#workflows-view"), () => "workflows");
+// Fecha o menu Compartilhar ao clicar fora dele
+document.addEventListener("click", (event) => {
+  document.querySelectorAll(".share-menu[open]").forEach((menu) => { if (!menu.contains(event.target)) menu.removeAttribute("open"); });
+});
 document.querySelector("#workflow-empty-action").addEventListener("click", () => openWorkflowDialog());
 document.querySelector("#workflow-edit-button").addEventListener("click", () => openWorkflowDialog(selectedWorkflowId));
 document.querySelector("#workflow-layout-button").addEventListener("click", () => organizeWorkflow());

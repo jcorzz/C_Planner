@@ -242,6 +242,33 @@ body.flow-expanded .flow-canvas-wrap { height: calc(100vh - 128px); max-height: 
 .phase-status-select[data-status="Concluída"]{background-color:#dff0e2;color:#2f6b3c}
 .phase-status-select[data-status="Congelada"]{background-color:#d8eef2;color:#17677a}
 .phase-menu{position:relative}
+/* Compartilhar cadastros */
+.share-menu{position:relative}
+.share-menu summary{list-style:none}
+.share-menu summary::-webkit-details-marker{display:none}
+.share-menu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:60;min-width:180px;display:flex;flex-direction:column;padding:4px;border:1px solid #e3e7e2;border-radius:8px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.share-menu-list button{border:0;background:none;text-align:left;padding:7px 10px;font-size:12px;border-radius:5px;cursor:pointer;color:#23342f}
+.share-menu-list button:hover{background:#f1f5f2}
+.registry-share-dialog{width:min(620px,92vw)}
+.share-description{margin:4px 0 0;color:#6b7a73;font-size:12px;line-height:1.4}
+.share-select-all{display:flex;align-items:center;gap:7px;margin:4px 0 8px;font-size:12px;font-weight:650;color:#23342f}
+.share-list{max-height:55vh;overflow-y:auto;border:1px solid #e3e8e2;border-radius:7px;padding:4px 10px 8px;background:#fbfcfa}
+.share-group{padding-top:8px}
+.share-group-title{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px;font-weight:700;color:#17677a}
+.share-group-title span{color:#8a968f;font-weight:500}
+.share-items{display:flex;flex-direction:column;gap:2px;padding-left:20px}
+.share-item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px}
+.share-item:hover{background:#f1f5f2}
+.share-item label{display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer}
+.share-item label span{display:flex;flex-direction:column;min-width:0}
+.share-item strong{font-size:12px;font-weight:600;color:#23342f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-item small{font-size:10px;color:#7b8a84}
+.share-item.is-disabled label{cursor:default;opacity:.6}
+.share-status{flex:0 0 auto;padding:2px 7px;border-radius:9px;font-size:10px;font-weight:650;white-space:nowrap}
+.share-status-new{color:#2f7a4a;background:#e3f3e8}
+.share-status-diff{color:#a8651a;background:#fbecd8}
+.share-status-same{color:#6e7b75;background:#edf1ee}
+.share-mode{flex:0 0 auto;font-size:11px;padding:3px 4px;border:1px solid #d6dfd9;border-radius:5px;background:#fff}
 .phase-menu summary{list-style:none;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:#66746b;font-size:16px}
 .phase-menu summary::-webkit-details-marker{display:none}
 .phase-menu summary:hover,.phase-menu[open] summary{background:#edf2ee}
