@@ -3467,11 +3467,12 @@ function shareGroupOrder(focus) {
   return [focus, ...Object.keys(SHARE_GROUPS).filter((key) => key !== focus)].filter((key) => SHARE_GROUPS[key]);
 }
 
-// Projeto com tudo o que o fluxograma precisa: entregáveis, atividades próprias, ligações e posições
-function projectShareBundle(project) {
+// Projeto com tudo o que o fluxograma precisa: entregáveis, atividades próprias, ligações e posições.
+// As não planejadas relacionadas ao projeto só vão se a pessoa escolher.
+function projectShareBundle(project, includeUnplanned = false) {
   const projectDeliverables = deliverables.filter((item) => item.projectId === project.id);
   const deliverableIds = new Set(projectDeliverables.map((item) => item.id));
-  const projectTasks = tasks.filter((task) => task.project === project.name)
+  const projectTasks = tasks.filter((task) => task.project === project.name && (isProjectWork(task) || includeUnplanned))
     .map((task) => ({ ...task, projectLinks: [], sharedDeliverableIds: (task.sharedDeliverableIds || []).filter((id) => deliverableIds.has(id)) }));
   const belongs = projectNodeMatcher(project.id, projectTasks.map((task) => task.id), [...deliverableIds]);
   return {
@@ -3510,7 +3511,7 @@ function shareListHtml(groups, order) {
   return order.filter((key) => groups[key]?.items.length).map((key) => {
     const group = groups[key];
     const items = group.items.map((item, index) => `<div class="share-item${item.disabled ? " is-disabled" : ""}"><label><input type="checkbox" data-group="${key}" data-index="${index}" ${item.checked ? "checked" : ""} ${item.disabled ? "disabled" : ""} /><span><strong>${escapeHtml(item.label)}</strong>${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}</span></label>${item.extra || ""}</div>`).join("");
-    return `<section class="share-group"><label class="share-group-title"><input type="checkbox" data-group-all="${key}" /> ${escapeHtml(SHARE_GROUPS[key])} <span>(${group.items.length})</span></label><div class="share-items">${items}</div></section>`;
+    return `<section class="share-group"><label class="share-group-title"><input type="checkbox" data-group-all="${key}" /> ${escapeHtml(SHARE_GROUPS[key])} <span>(${group.items.length})</span></label><div class="share-items">${items}</div>${group.footer || ""}</section>`;
   }).join("") || `<p class="confirm-message">Não há cadastros para mostrar.</p>`;
 }
 
@@ -3548,7 +3549,7 @@ function openRegistryShareDialog({ title, description, groups, order, confirmLab
       showToast("Selecione pelo menos um item.");
       return;
     }
-    onConfirm(selection);
+    onConfirm(selection, dialog);
   });
   dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => dialog.remove());
@@ -3562,7 +3563,17 @@ function openShareSendDialog(focus) {
   const sortedPeople = sortRegistry(people);
   const sortedTeams = sortRegistry(teams);
   const groups = {
-    projects: { items: sortedProjects.map((project) => ({ label: project.name, detail: `${tasks.filter((task) => task.project === project.name).length} atividades · ${deliverables.filter((item) => item.projectId === project.id).length} entregáveis · ${project.status}` })) },
+    projects: {
+      items: sortedProjects.map((project) => {
+        const own = tasks.filter((task) => task.project === project.name);
+        const planned = own.filter(isProjectWork).length;
+        const unplanned = own.length - planned;
+        return { label: project.name, detail: `${planned} ${planned === 1 ? "atividade" : "atividades"} de projeto${unplanned ? ` · ${unplanned} ${unplanned === 1 ? "não planejada" : "não planejadas"}` : ""} · ${deliverables.filter((item) => item.projectId === project.id).length} entregáveis · ${project.status}` };
+      }),
+      footer: tasks.some((task) => !isProjectWork(task) && projects.some((project) => project.name === task.project))
+        ? '<label class="share-option"><input type="checkbox" data-include-unplanned /> Incluir atividades não planejadas relacionadas aos projetos</label>'
+        : "",
+    },
     workflows: { items: sortedWorkflows.map((workflow) => ({ label: workflow.name, detail: `${(workflow.activities || []).length} atividades` })) },
     people: { items: sortedPeople.map((person) => ({ label: person.name, detail: isRegistryActive(person) ? "" : "Inativa" })) },
     teams: { items: sortedTeams.map((team) => ({ label: team.name, detail: isRegistryActive(team) ? "" : "Inativo" })) },
@@ -3573,8 +3584,9 @@ function openShareSendDialog(focus) {
     groups,
     order: shareGroupOrder(focus),
     confirmLabel: "Gerar arquivo",
-    onConfirm: (selection) => {
-      const bundles = [...selection.projects.keys()].map((index) => projectShareBundle(sortedProjects[index]));
+    onConfirm: (selection, dialog) => {
+      const includeUnplanned = Boolean(dialog.querySelector("[data-include-unplanned]")?.checked);
+      const bundles = [...selection.projects.keys()].map((index) => projectShareBundle(sortedProjects[index], includeUnplanned));
       const chosenWorkflows = [...selection.workflows.keys()].map((index) => sortedWorkflows[index]);
       const referenced = referencedRegistry(bundles, chosenWorkflows);
       const chosenPeople = sortedPeople.filter((person, index) => selection.people.has(index) || referenced.personNames.has(person.name.toLocaleLowerCase("pt-BR")));
@@ -3730,10 +3742,13 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
     if (replace) {
       // Substituir: sai tudo o que era do projeto local (entregáveis, atividades próprias, ligações e posições)
       const localDeliverableIds = deliverables.filter((item) => item.projectId === local.id).map((item) => item.id);
-      const localTaskIds = tasks.filter((task) => task.project === local.name).map((task) => task.id);
+      // Não planejadas locais ficam (o arquivo pode não trazê-las), salvo as que vêm de novo no arquivo
+      const incomingTaskIds = new Set((bundle.tasks || []).map((task) => task.id));
+      const removedTask = (task) => task.project === local.name && (isProjectWork(task) || incomingTaskIds.has(task.id));
+      const localTaskIds = tasks.filter(removedTask).map((task) => task.id);
       const belongs = projectNodeMatcher(local.id, localTaskIds, localDeliverableIds);
       deliverables = deliverables.filter((item) => item.projectId !== local.id);
-      tasks = tasks.filter((task) => task.project !== local.name);
+      tasks = tasks.filter((task) => !removedTask(task));
       graphEdges = graphEdges.filter((edge) => !belongs(edge.source) && !belongs(edge.target));
       graphPositions = Object.fromEntries(Object.entries(graphPositions).filter(([key]) => !belongs(key)));
     }
@@ -3745,6 +3760,7 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
     const taskMap = new Map((bundle.tasks || []).map((task) => [task.id, freshId(task.id, tasks)]));
     const importedProject = { ...bundle.project, id: projectId, name };
     projects = replace ? projects.map((item) => item.id === local.id ? importedProject : item) : [...projects, importedProject];
+    if (replace && name !== local.name) tasks = tasks.map((task) => task.project === local.name ? { ...task, project: name } : task);
     deliverables = [...deliverables, ...(bundle.deliverables || []).map((item) => ({ ...item, id: deliverableMap.get(item.id), projectId }))];
     tasks = [...tasks, ...(bundle.tasks || []).map((task) => ({
       ...task,
