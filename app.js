@@ -193,13 +193,14 @@ function migrateProjectPhases() {
     const projectDeliverables = deliverables.filter((deliverable) => deliverable.projectId === project.id);
     const savedPhases = Array.isArray(project.phases) ? project.phases.filter((phase) => phase && phase !== BACKLOG_PHASE) : [];
     const deliverablePhases = projectDeliverables.map((item) => item.phase).filter((phase) => phase && phase !== BACKLOG_PHASE);
-    const phases = [...new Set([...savedPhases, ...deliverablePhases]), BACKLOG_PHASE];
+    // Melhoria não tem fases nem backlog: só a etapa única do plano de ação
+    const phases = project.kind === "improvement" ? [IMPROVEMENT_PHASE] : [...new Set([...savedPhases, ...deliverablePhases]), BACKLOG_PHASE];
     if (JSON.stringify(project.phases || []) !== JSON.stringify(phases)) changed = true;
     return { ...project, phases };
   });
   deliverables = deliverables.map((item) => {
     const project = projects.find((entry) => entry.id === item.projectId);
-    const phase = project?.phases.includes(item.phase) ? item.phase : BACKLOG_PHASE;
+    const phase = project?.kind === "improvement" ? IMPROVEMENT_PHASE : project?.phases.includes(item.phase) ? item.phase : BACKLOG_PHASE;
     if (item.phase !== phase) changed = true;
     return { ...item, phase };
   });
@@ -343,10 +344,12 @@ function buildProjectReportHtml(project) {
     const count = projectDeliverables.filter((item) => item.phase === phase).length;
     return `<tr><td>${index + 1}</td><td>${escapeHtml(phase)}</td><td>${count}</td><td>${phase === BACKLOG_PHASE ? "—" : date ? `Concluída em ${fmtDate(date)}` : escapeHtml(getPhaseStatus(project, phase))}</td></tr>`;
   }).join("");
+  // Melhoria: sem fases (nem backlog), com produto
+  const improvement = isImprovement(project);
   const deliverableRows = projectDeliverables.map((item) => {
     const done = isDeliverableCompleted(item);
-    return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.phase)}</td><td>${done ? `Concluído em ${fmtDate(item.completedAt || project.completedPhases?.[item.phase])}` : "Em andamento"}</td></tr>`;
-  }).join("") || '<tr><td colspan="3">Nenhum entregável cadastrado.</td></tr>';
+    return `<tr><td>${escapeHtml(item.name)}</td>${improvement ? "" : `<td>${escapeHtml(item.phase)}</td>`}<td>${done ? `Concluído em ${fmtDate(item.completedAt || project.completedPhases?.[item.phase])}` : "Em andamento"}</td></tr>`;
+  }).join("") || `<tr><td colspan="${improvement ? 2 : 3}">Nenhum entregável cadastrado.</td></tr>`;
   const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || "—")}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
@@ -361,12 +364,12 @@ function buildProjectReportHtml(project) {
     .brand-header strong{font-size:15px;letter-spacing:.3px}.brand-header span{margin-left:auto;font-size:11px;opacity:.85}
     .brand-footer{position:fixed;left:0;right:0;bottom:0;text-align:center;color:#6e8175;font-size:10px;border-top:1px solid #d8e2dc;padding-top:6px;background:#fff}
     body{padding-bottom:30px}</style></head><body>
-    <div class="brand-header"><svg width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="7" fill="#c6e8d0"/><rect x="6" y="14" width="3.5" height="6" rx="1" fill="#20694b"/><rect x="11.2" y="10" width="3.5" height="10" rx="1" fill="#20694b"/><rect x="16.5" y="6" width="3.5" height="14" rx="1" fill="#20694b"/></svg><strong>C_Planner</strong><span>Relatório de projeto</span></div>
+    <div class="brand-header"><svg width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="7" fill="#c6e8d0"/><rect x="6" y="14" width="3.5" height="6" rx="1" fill="#20694b"/><rect x="11.2" y="10" width="3.5" height="10" rx="1" fill="#20694b"/><rect x="16.5" y="6" width="3.5" height="14" rx="1" fill="#20694b"/></svg><strong>C_Planner</strong><span>Relatório de ${improvement ? "melhoria" : "projeto"}</span></div>
     <div class="brand-footer">Gerado pelo C_Planner · ${escapeHtml(new Date().toLocaleDateString("pt-BR"))}</div>
     <h1>${escapeHtml(project.name)}</h1><div class="meta">Relatório gerado em ${escapeHtml(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div>
-    <h2>Informações do projeto</h2><table class="info">${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
-    <h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>
-    <h2>Entregáveis</h2><table><thead><tr><th>Entregável</th><th>Fase</th><th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
+    <h2>Informações ${improvement ? "da melhoria" : "do projeto"}</h2><table class="info">${improvement ? field("Produto", productName(project.productId)) : ""}${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
+    ${improvement ? "" : `<h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>`}
+    <h2>Entregáveis</h2><table><thead><tr><th>Entregável</th>${improvement ? "" : "<th>Fase</th>"}<th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
     <h2>Atividades em andamento</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Início real</th><th>Término previsto</th></tr></thead><tbody>${taskRows}</tbody></table>
     <h2>Histórico</h2><table><thead><tr><th>Data/hora</th><th>Tipo</th><th>Item</th><th>Ação</th></tr></thead><tbody>${historyRows}</tbody></table>
     </body></html>`;
@@ -3444,7 +3447,8 @@ async function handleProjectSave(event) {
     return;
   }
   const phases = [...new Set([...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))];
-  phases.push(BACKLOG_PHASE);
+  if (improvement) phases.splice(0, phases.length, IMPROVEMENT_PHASE);
+  else phases.push(BACKLOG_PHASE);
   const deliverableRows = [...document.querySelectorAll(PROJECT_DELIVERABLE_ROWS)];
   const deliverableNames = deliverableRows.map((row) => row.querySelector("[data-deliverable-name]").value.trim()).filter(Boolean);
   if (new Set(deliverableNames.map((value) => value.toLocaleLowerCase("pt-BR"))).size !== deliverableNames.length) {
@@ -3498,7 +3502,8 @@ async function handleProjectSave(event) {
     if (!deliverableName) return null;
     const existing = oldDeliverables.find((item) => item.id === row.dataset.deliverableId)
       || oldDeliverables.find((item) => item.name.toLocaleLowerCase("pt-BR") === deliverableName.toLocaleLowerCase("pt-BR"));
-    return { ...existing, id: existing?.id || crypto.randomUUID(), projectId: id, name: deliverableName, phase: phases.includes(row.querySelector("[data-deliverable-phase]").value) ? row.querySelector("[data-deliverable-phase]").value : BACKLOG_PHASE };
+    const chosenPhase = row.querySelector("[data-deliverable-phase]").value;
+    return { ...existing, id: existing?.id || crypto.randomUUID(), projectId: id, name: deliverableName, phase: improvement ? IMPROVEMENT_PHASE : phases.includes(chosenPhase) ? chosenPhase : BACKLOG_PHASE };
   }).filter(Boolean);
   const newDeliverables = nextDeliverables.filter((item) => !oldDeliverables.some((oldItem) => oldItem.id === item.id));
   const phasesChanged = JSON.stringify(oldProject?.phases || [BACKLOG_PHASE]) !== JSON.stringify(phases);
