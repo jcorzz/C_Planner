@@ -353,6 +353,21 @@ function buildProjectReportHtml(project) {
   const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || "—")}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
+  // Melhoria: plano de ação agrupado por entregável (pendentes: em andamento, bloqueadas e não iniciadas)
+  const pendingOrder = { "Em andamento": 0, "Bloqueada": 1, "Não iniciada": 2 };
+  const pendingTasks = tasks
+    .filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status in pendingOrder)
+    .sort((a, b) => pendingOrder[a.status] - pendingOrder[b.status] || String(a.actualStart || a.start || "9999").localeCompare(String(b.actualStart || b.start || "9999")));
+  const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || getTaskTeamNames(task).join(", ") || "—")}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
+  const planGroup = (title, status, groupTasks, emptyText) => `<tbody><tr class="group-row"><th colspan="4">${escapeHtml(title)}</th><th>${escapeHtml(status)}</th></tr>${groupTasks.map(pendingTaskRow).join("") || (emptyText ? `<tr><td colspan="5" class="muted">${emptyText}</td></tr>` : "")}</tbody>`;
+  const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
+  const otherTasks = pendingTasks.filter((task) => !getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)));
+  const planGroups = projectDeliverables.map((item) => {
+    const done = isDeliverableCompleted(item);
+    const groupTasks = pendingTasks.filter((task) => getTaskDeliverableIds(task).includes(item.id));
+    return planGroup(`Entregável: ${item.name}`, done ? `Concluído em ${fmtDate(item.completedAt || project.completedPhases?.[item.phase])}` : "Pendente", groupTasks, done && !groupTasks.length ? "" : "Nenhuma atividade pendente.");
+  }).join("") + (otherTasks.length ? planGroup("Outras atividades", "", otherTasks) : "");
+  const actionPlanHtml = `<h2>Plano de ação</h2><table class="plan"><thead><tr><th>Atividade</th><th>Responsável</th><th>Situação</th><th>Início</th><th>Término previsto</th></tr></thead>${planGroups || '<tbody><tr><td colspan="5">Nenhum entregável cadastrado.</td></tr></tbody>'}</table>`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(project.name)}</title><style>
     body{font-family:Segoe UI,Arial,sans-serif;color:#23342f;margin:0;font-size:12px}
     h1{font-size:22px;margin:0 0 4px}h2{font-size:14px;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #17677a;color:#17677a}
@@ -360,6 +375,7 @@ function buildProjectReportHtml(project) {
     th,td{border:1px solid #d8e2dc;padding:6px 8px;text-align:left;vertical-align:top}
     thead th{background:#eef4f1}.info th{width:28%;background:#f5f8f5}.desc{white-space:pre-wrap}
     tr{page-break-inside:avoid}
+    .plan .group-row th{background:#e3efe9;color:#17677a}.muted{color:#6e8175;font-style:italic}
     .brand-header{display:flex;align-items:center;gap:10px;background:#20694b;color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .brand-header strong{font-size:15px;letter-spacing:.3px}.brand-header span{margin-left:auto;font-size:11px;opacity:.85}
     .brand-footer{position:fixed;left:0;right:0;bottom:0;text-align:center;color:#6e8175;font-size:10px;border-top:1px solid #d8e2dc;padding-top:6px;background:#fff}
@@ -369,8 +385,8 @@ function buildProjectReportHtml(project) {
     <h1>${escapeHtml(project.name)}</h1><div class="meta">Relatório gerado em ${escapeHtml(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div>
     <h2>Informações ${improvement ? "da melhoria" : "do projeto"}</h2><table class="info">${improvement ? field("Produto", productName(project.productId)) : ""}${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
     ${improvement ? "" : `<h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>`}
-    <h2>Entregáveis</h2><table><thead><tr><th>Entregável</th>${improvement ? "" : "<th>Fase</th>"}<th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
-    <h2>Atividades em andamento</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Início real</th><th>Término previsto</th></tr></thead><tbody>${taskRows}</tbody></table>
+    ${improvement ? actionPlanHtml : `<h2>Entregáveis</h2><table><thead><tr><th>Entregável</th><th>Fase</th><th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
+    <h2>Atividades em andamento</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Início real</th><th>Término previsto</th></tr></thead><tbody>${taskRows}</tbody></table>`}
     <h2>Histórico</h2><table><thead><tr><th>Data/hora</th><th>Tipo</th><th>Item</th><th>Ação</th></tr></thead><tbody>${historyRows}</tbody></table>
     </body></html>`;
 }
