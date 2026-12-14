@@ -383,7 +383,7 @@ function buildProjectReportHtml(project) {
     <div class="brand-header"><svg width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="7" fill="#c6e8d0"/><rect x="6" y="14" width="3.5" height="6" rx="1" fill="#20694b"/><rect x="11.2" y="10" width="3.5" height="10" rx="1" fill="#20694b"/><rect x="16.5" y="6" width="3.5" height="14" rx="1" fill="#20694b"/></svg><strong>C_Planner</strong><span>Relatório de ${improvement ? "melhoria" : "projeto"}</span></div>
     <div class="brand-footer">Gerado pelo C_Planner · ${escapeHtml(new Date().toLocaleDateString("pt-BR"))}</div>
     <h1>${escapeHtml(project.name)}</h1><div class="meta">Relatório gerado em ${escapeHtml(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div>
-    <h2>Informações ${improvement ? "da melhoria" : "do projeto"}</h2><table class="info">${improvement ? field("Produto", productName(project.productId)) : ""}${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
+    <h2>Informações ${improvement ? "da melhoria" : "do projeto"}</h2><table class="info">${improvement ? field("Produto", productName(project.productId)) + field("Responsável", project.owner) : ""}${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
     ${improvement ? "" : `<h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>`}
     ${improvement ? actionPlanHtml : `<h2>Entregáveis</h2><table><thead><tr><th>Entregável</th><th>Fase</th><th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
     <h2>Atividades em andamento</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Início real</th><th>Término previsto</th></tr></thead><tbody>${taskRows}</tbody></table>`}
@@ -506,6 +506,12 @@ function isImprovement(project) {
 
 function productName(productId) {
   return products.find((item) => item.id === productId)?.name || "";
+}
+
+// Responsável padrão da melhoria (pessoa do meu time), se ainda estiver ativa.
+function improvementOwner(project) {
+  if (!isImprovement(project) || !project.owner) return "";
+  return people.some((person) => person.name === project.owner && isRegistryActive(person)) ? project.owner : "";
 }
 
 // Produtos das melhorias a que a atividade pertence ou está relacionada.
@@ -1347,7 +1353,7 @@ function renderPlanList(target, kind) {
   const row = (project) => {
     const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id));
     const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === project.id).length;
-    const product = improvement ? `Produto: ${escapeHtml(productName(project.productId) || "não informado")} · ` : "";
+    const product = improvement ? `Produto: ${escapeHtml(productName(project.productId) || "não informado")} · ${project.owner ? `Responsável: ${escapeHtml(project.owner)} · ` : ""}` : "";
     return `<div class="secondary-row project-row" data-edit-project="${escapeHtml(project.id)}" tabindex="0"><div><strong>${escapeHtml(project.name)}</strong><span class="status-pill ${project.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(project.status)}</span><small>${product}${projectTasks.length} atividades · ${deliverableCount} entregáveis${project.requester ? ` · Solicitante: ${escapeHtml(project.requester)}` : ""}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-export-project="${escapeHtml(project.id)}">Exportar PDF</button><details class="phase-menu"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" data-open-flow="${escapeHtml(project.id)}">Fluxograma</button><button type="button" data-edit-project="${escapeHtml(project.id)}">Editar</button><button type="button" class="danger delete-project-button" data-delete-project="${escapeHtml(project.id)}">Excluir</button></div></details></div></div>`;
   };
   const empty = statusFilter === "Todos" ? (improvement ? "Nenhuma melhoria cadastrada." : "Nenhum projeto cadastrado.")
@@ -2375,7 +2381,7 @@ function applyWorkflowToProject(event) {
       executionType: activity.executionType === "external" ? "external" : "internal",
       teamIds: activity.executionType === "external" ? teamIds : [],
       handoffs: [],
-      people: activity.executionType === "external" ? [] : assignedPeople,
+      people: activity.executionType === "external" ? [] : assignedPeople.length ? assignedPeople : [improvementOwner(project)].filter(Boolean),
       start: "",
       end: "",
       actualStart: "",
@@ -2607,6 +2613,8 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   renderTaskHistory(task);
   updateChecklistCount();
   setTaskTab("general");
+  document.querySelector("#task-people").dataset.ownerDefault = "";
+  if (!task) applyImprovementOwnerDefault();
   elements.dialog.showModal();
 }
 
@@ -3390,6 +3398,13 @@ function refreshProjectProductOptions(selectedId = "") {
   select.value = selectedId;
 }
 
+function refreshProjectOwnerOptions(selectedName = "") {
+  const select = document.querySelector("#project-owner");
+  const options = sortRegistry(people).filter((person) => isRegistryActive(person) || person.name === selectedName);
+  select.innerHTML = `<option value="">Nenhum</option>${options.map((person) => `<option value="${escapeHtml(person.name)}">${escapeHtml(person.name)}${isRegistryActive(person) ? "" : " (inativa)"}</option>`).join("")}`;
+  select.value = selectedName;
+}
+
 function openProjectDialog(id = "", kind = "project") {
   const project = projects.find((item) => item.id === id);
   const form = document.querySelector("#project-form");
@@ -3408,6 +3423,7 @@ function openProjectDialog(id = "", kind = "project") {
   document.querySelector("#project-product").required = improvement;
   document.querySelector("#project-submit").textContent = improvement ? "Salvar melhoria" : "Salvar projeto";
   refreshProjectProductOptions(project?.productId || "");
+  refreshProjectOwnerOptions(project?.owner || "");
   pendingPhaseAudit = [];
   pendingDeliverableAudit.clear();
   document.querySelector("#project-id").value = project?.id || "";
@@ -3434,6 +3450,27 @@ function openProjectDialog(id = "", kind = "project") {
   updateProjectCompletionUi();
   document.querySelector("#export-project-pdf").classList.toggle("hidden", !project);
   document.querySelector("#project-dialog").showModal();
+}
+
+// Responsável da melhoria alterado: oferece passar as atividades pendentes do meu time para a nova pessoa
+// (as que estavam com a anterior ou, na primeira definição, as que estão sem responsável).
+async function reassignImprovementOwner(project, previousOwner) {
+  const nextOwner = project.owner || "";
+  if (previousOwner || nextOwner) logProjectHistory(project.id, [{ kind: "Responsável", name: nextOwner || "Nenhum", action: "Alterado", note: `${previousOwner || "Nenhum"} → ${nextOwner || "Nenhum"}` }]);
+  if (!nextOwner) return;
+  const pending = tasks.filter((task) => task.project === project.name && task.executionType !== "external" && !CLOSED_TASK_STATUSES.includes(task.status)
+    && (previousOwner ? (task.people || []).includes(previousOwner) : !(task.people || []).length));
+  if (!pending.length) return;
+  const count = pending.length === 1 ? "1 atividade pendente" : `${pending.length} atividades pendentes`;
+  const message = previousOwner
+    ? `${count} desta melhoria ${pending.length === 1 ? "está" : "estão"} com ${previousOwner}. Deseja passá-${pending.length === 1 ? "la" : "las"} para ${nextOwner}?`
+    : `${count} do meu time ${pending.length === 1 ? "está" : "estão"} sem responsável. Deseja atribuí-${pending.length === 1 ? "la" : "las"} a ${nextOwner}?`;
+  const confirmed = await askConfirm("Atualizar atividades?", message, { confirmLabel: previousOwner ? "Passar atividades" : "Atribuir", cancelLabel: "Manter como está" });
+  if (!confirmed) return;
+  const ids = new Set(pending.map((task) => task.id));
+  tasks = tasks.map((task) => ids.has(task.id)
+    ? { ...task, people: [...new Set((previousOwner ? (task.people || []).map((name) => name === previousOwner ? nextOwner : name) : [nextOwner]))] }
+    : task);
 }
 
 async function handleProjectSave(event) {
@@ -3472,6 +3509,7 @@ async function handleProjectSave(event) {
     return;
   }
   const project = { ...oldProject, id, name, status: document.querySelector("#project-status").value, description: document.querySelector("#project-description").value.trim(), requester: document.querySelector("#project-requester").value.trim(), requestedVia: document.querySelector("#project-requested-via").value, requestDate: document.querySelector("#project-request-date").value, phases, ...(improvement ? { kind: "improvement", productId } : {}) };
+  if (improvement) project.owner = document.querySelector("#project-owner").value;
   const completedPhases = Object.fromEntries(Object.entries(oldProject?.completedPhases || {}).filter(([phase]) => phases.includes(phase)));
   project.completedPhases = completedPhases;
   project.phaseStatus = Object.fromEntries([...document.querySelectorAll("#project-phases-list [data-phase-status]")].filter((select) => phases.includes(select.dataset.phaseStatus)).map((select) => [select.dataset.phaseStatus, completedPhases[select.dataset.phaseStatus] ? "Concluída" : select.value === "Concluída" ? "Em andamento" : select.value]));
@@ -3562,6 +3600,7 @@ async function handleProjectSave(event) {
       graphPositions[targetId] = addPositionFrom(pendingFlowCreation.sourcePosition || graphPositions[sourceId], pendingFlowCreation.direction || "right", sourceId);
     }
   }
+  if (improvement && oldProject && (oldProject.owner || "") !== (project.owner || "")) await reassignImprovementOwner(project, oldProject.owner || "");
   pendingFlowCreation = null;
   saveAll();
   document.querySelector("#project-dialog").close();
@@ -3670,6 +3709,7 @@ function handlePersonSave(event) {
   const person = { ...(oldPerson || { active: true }), id, name, capacityHoursPerDay: Number(document.querySelector("#person-capacity").value) || 8 };
   if (oldPerson && oldPerson.name !== name) {
     tasks = tasks.map((task) => ({ ...task, people: (task.people || []).map((assigned) => assigned === oldPerson.name ? name : assigned) }));
+    projects = projects.map((project) => project.owner === oldPerson.name ? { ...project, owner: name } : project);
   }
   people = oldPerson ? people.map((item) => item.id === id ? person : item) : [...people, person];
   saveAll();
@@ -4434,6 +4474,7 @@ document.querySelector("#task-execution-type").addEventListener("change", async 
     closePeopleSuggestions();
   } else {
     document.querySelectorAll("#task-team-options input").forEach((input) => { input.checked = false; });
+    applyImprovementOwnerDefault();
   }
   updateTaskExecutionFields();
 });
@@ -4520,12 +4561,29 @@ document.addEventListener("keydown", (event) => {
   }
 });
 elements.dialog.addEventListener("close", closePeopleSuggestions);
+// Nova atividade de melhoria: preenche o responsável padrão da melhoria se os responsáveis estiverem vazios
+// (ou ainda com o padrão preenchido antes, ao trocar de melhoria).
+function applyImprovementOwnerDefault() {
+  if (taskDialogMode !== "task" || document.querySelector("#task-id").value) return;
+  const input = document.querySelector("#task-people");
+  const current = input.value.trim();
+  if (current && current !== input.dataset.ownerDefault) return;
+  const project = projects.find((item) => item.name === document.querySelector("#task-project").value);
+  const owner = document.querySelector("#task-execution-type").value === "internal" ? improvementOwner(project) : "";
+  input.value = owner;
+  input.dataset.ownerDefault = owner;
+}
+
 document.querySelector("#task-project").addEventListener("change", (event) => {
+  applyImprovementOwnerDefault();
   refreshDeliverableOptions(event.target.value);
   const deliverableSelect = document.querySelector("#task-deliverable");
   if (document.querySelector("#task-work-type").value === "improvement" && deliverableSelect.options.length === 2) deliverableSelect.value = deliverableSelect.options[1].value;
 });
-document.querySelector("#task-work-type").addEventListener("change", updateTaskWorkTypeFields);
+document.querySelector("#task-work-type").addEventListener("change", () => {
+  updateTaskWorkTypeFields();
+  applyImprovementOwnerDefault();
+});
 document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((button) => {
   button.addEventListener("click", () => {
     const dialogId = button.dataset.closeDialog || button.dataset.cancelDialog;
