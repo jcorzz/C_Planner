@@ -197,8 +197,9 @@
         <div class="form-grid task-tab-panel" role="tabpanel" id="task-panel-general" aria-labelledby="task-tab-general">
           <p class="task-workflow-origin span-two hidden" id="task-workflow-origin" data-real-only></p>
           <label class="form-field span-two"><span>Nome da atividade <b>*</b></span><input id="task-name" required maxlength="100" placeholder="Ex.: Validar integração do protocolo" /></label>
-          <label class="form-field" data-real-only><span>Projeto <b>*</b></span><select id="task-project" required></select></label>
-          <label class="form-field" data-real-only><span>Entregável</span><select id="task-deliverable"></select></label>
+          <label class="form-field" data-real-only><span>Tipo de trabalho</span><select id="task-work-type"><option value="project">Projeto</option><option value="support">Sustentação interna</option><option value="unplanned">Não planejada</option></select><small class="field-note" id="task-work-type-note"></small></label>
+          <label class="form-field" data-real-only id="task-project-field"><span id="task-project-label">Projeto <b>*</b></span><select id="task-project" required></select></label>
+          <label class="form-field" data-real-only id="task-deliverable-field"><span>Entregável</span><select id="task-deliverable"></select></label>
           <label class="form-field" data-real-only><span>Status</span><select id="task-status"><option>Não iniciada</option><option>Em andamento</option><option>Bloqueada</option><option>Concluída</option><option>Cancelada</option></select></label>
           <label class="form-field"><span>Prioridade</span><select id="task-priority"><option>Crítica</option><option>Alta</option><option selected>Normal</option><option>Baixa</option></select></label>
           <label class="form-field span-two"><span>Execução por</span><select id="task-execution-type"><option value="internal">Meu time</option><option value="external">Outro(s) time(s)</option></select></label>

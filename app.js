@@ -34,8 +34,13 @@ const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
 const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
-const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
-const FILTER_FIELDS = ["project", "phase", "person", "priority", "team", "due"];
+// Tipos de trabalho (Projeto Fênix). Atividades antigas, sem tipo gravado, são de projeto.
+const WORK_TYPES = { project: "Projeto", support: "Sustentação interna", unplanned: "Não planejada" };
+const WORK_TYPE_SHORT = { project: "Projeto", support: "Sustentação", unplanned: "Não planejada" };
+const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", workType: "Tipo de trabalho", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
+const FILTER_FIELDS = ["project", "phase", "workType", "person", "priority", "team", "due"];
+// Filtros que aceitam vários valores ao mesmo tempo.
+const MULTI_FILTER_FIELDS = ["person", "priority", "workType"];
 const NO_PERSON_FILTER = "__none__";
 const DUE_PRESETS = { next15: "Próximos 15 dias", thisMonth: "Este mês", nextMonth: "Próximo mês", none: "Sem data definida" };
 const SORTABLE_COLUMNS = ["name", "project", "end", "status", "priority", "effort"];
@@ -47,13 +52,14 @@ const stringList = (value) => (Array.isArray(value) ? value.filter((item) => typ
 const multiFilters = {
   person: Array.isArray(savedTableFilters.people) ? stringList(savedTableFilters.people) : (typeof savedTableFilters.person === "string" && savedTableFilters.person ? [savedTableFilters.person] : []),
   priority: stringList(savedTableFilters.priorities),
+  workType: stringList(savedTableFilters.workTypes),
 };
 const dueFilter = savedTableFilters.due && typeof savedTableFilters.due === "object"
   ? { mode: String(savedTableFilters.due.mode || ""), from: String(savedTableFilters.due.from || ""), to: String(savedTableFilters.due.to || "") }
   : { mode: savedTableFilters.until ? "custom" : "", from: "", to: typeof savedTableFilters.until === "string" ? savedTableFilters.until : "" };
 let includeClosedProjects = savedTableFilters.includeClosed === true;
 const visibleStatuses = new Set(Array.isArray(savedTableFilters.statuses) ? savedTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
-const GROUP_LABELS = { none: "Nenhum", person: "Responsável", phase: "Fase", project: "Projeto", status: "Status" };
+const GROUP_LABELS = { none: "Nenhum", person: "Responsável", phase: "Fase", project: "Projeto", workType: "Tipo de trabalho", status: "Status" };
 let groupByMode = Object.hasOwn(GROUP_LABELS, savedTableFilters.group || "") ? savedTableFilters.group : "none";
 // Grupos recolhidos na tabela; voltam todos abertos ao trocar o agrupamento ou reabrir o app.
 const collapsedGroups = new Set();
@@ -444,12 +450,27 @@ function renderHandoffWarning(task) {
   return `<span class="handoff-warning" title="${escapeHtml(message)}" aria-label="${escapeHtml(message)}" role="img">⚠</span>`;
 }
 
+function taskWorkType(task) {
+  return Object.hasOwn(WORK_TYPES, task?.workType || "") ? task.workType : "project";
+}
+
+// Só as atividades de projeto são planejadas no fluxograma.
+function isProjectWork(task) {
+  return taskWorkType(task) === "project";
+}
+
+function renderWorkTypeTag(task) {
+  const type = taskWorkType(task);
+  return `<span class="work-type-tag work-type-${type}" title="Tipo de trabalho: ${escapeHtml(WORK_TYPES[type])}">${escapeHtml(WORK_TYPE_SHORT[type])}</span>`;
+}
+
 function getTaskTeamNames(task) {
   if (task.executionType !== "external") return ["Meu time"];
   return (task.teamIds || []).map((id) => teams.find((team) => team.id === id)?.name).filter(Boolean);
 }
 
 function getTaskPhaseEntries(task) {
+  if (!isProjectWork(task)) return [];
   const entries = getTaskDeliverableIds(task).map((id) => {
     const deliverable = deliverables.find((item) => item.id === id);
     const project = projects.find((item) => item.id === deliverable?.projectId);
@@ -543,18 +564,18 @@ function baseFilteredTasks() {
   const range = dueRange();
   return tasks.filter((task) => {
     const linkedProjectIds = task.projectLinks || [];
-    const taskProject = projects.find((item) => item.name === task.project);
-    if ((!taskProject || !visibleProjectIds.has(taskProject.id)) && !linkedProjectIds.some((id) => visibleProjectIds.has(id))) return false;
+    if (!isTaskInProjects(task, visibleProjectIds)) return false;
     if (query) {
       const teamNames = getTaskTeamNames(task);
       const phaseNames = getTaskPhaseEntries(task).map((entry) => entry.phase);
-      const text = normalizeSearchText(`${task.name} ${task.project} ${taskDeliverableNames(task).join(" ")} ${phaseNames.join(" ")} ${(task.people || []).join(" ")} ${teamNames.join(" ")} ${(task.handoffs || []).map((item) => item.reference).join(" ")}`);
+      const text = normalizeSearchText(`${task.name} ${task.project} ${WORK_TYPES[taskWorkType(task)]} ${taskDeliverableNames(task).join(" ")} ${phaseNames.join(" ")} ${(task.people || []).join(" ")} ${teamNames.join(" ")} ${(task.handoffs || []).map((item) => item.reference).join(" ")}`);
       if (!text.includes(query)) return false;
     }
     if (project && task.project !== project && !(selectedProject && linkedProjectIds.includes(selectedProject.id))) return false;
     if (phase && !getTaskPhaseEntries(task).some((entry) => entry.projectId === selectedProject?.id && entry.phase === phase)) return false;
     if (multiFilters.person.length && !matchesPersonFilter(task)) return false;
     if (multiFilters.priority.length && !multiFilters.priority.includes(task.priority || "Normal")) return false;
+    if (multiFilters.workType.length && !multiFilters.workType.includes(taskWorkType(task))) return false;
     if (team === "internal" && task.executionType === "external") return false;
     if (team && team !== "internal" && !(task.teamIds || []).includes(team)) return false;
     if (range === "none" && task.end) return false;
@@ -593,13 +614,13 @@ function dueRange() {
 }
 
 function isFilterFieldActive(field) {
-  if (field === "person" || field === "priority") return multiFilters[field].length > 0;
+  if (MULTI_FILTER_FIELDS.includes(field)) return multiFilters[field].length > 0;
   if (field === "due") return Boolean(dueFilter.mode);
   return Boolean(tableFilters[field]);
 }
 
 function clearFilterField(field) {
-  if (field === "person" || field === "priority") multiFilters[field] = [];
+  if (MULTI_FILTER_FIELDS.includes(field)) multiFilters[field] = [];
   else if (field === "due") Object.assign(dueFilter, { mode: "", from: "", to: "" });
   else {
     tableFilters[field] = "";
@@ -642,6 +663,7 @@ function saveTableFilters() {
     ...tableFilters,
     people: multiFilters.person,
     priorities: multiFilters.priority,
+    workTypes: multiFilters.workType,
     due: dueFilter,
     includeClosed: includeClosedProjects,
     statuses: [...visibleStatuses],
@@ -708,9 +730,11 @@ function sumEffort(list) {
   return list.reduce((total, task) => total + (Number(task.effort) || 0), 0);
 }
 
+// Sustentação e não planejada sem projeto sempre entram; com projeto relacionado, seguem a visibilidade dele.
 function isTaskInProjects(task, projectIds) {
   const taskProject = projects.find((item) => item.name === task.project);
-  return (taskProject && projectIds.has(taskProject.id)) || (task.projectLinks || []).some((id) => projectIds.has(id));
+  const projectVisible = (taskProject && projectIds.has(taskProject.id)) || (task.projectLinks || []).some((id) => projectIds.has(id));
+  return isProjectWork(task) || taskProject ? Boolean(projectVisible) : true;
 }
 
 // Uma entrada por (atividade, grupo). A mesma atividade pode cair em mais de um grupo.
@@ -732,6 +756,7 @@ function buildGroupEntries(filtered) {
     entries = filtered.flatMap((task) => {
       const phaseEntries = getTaskPhaseEntries(task).filter((entry) => !selectedProject || entry.projectId === selectedProject.id);
       const uniqueEntries = [...new Map(phaseEntries.map((entry) => [`${entry.projectId}:${entry.phase}`, entry])).values()];
+      if (!isProjectWork(task)) return [{ task, label: WORK_TYPES[taskWorkType(task)], kind: "phase", order: [projects.length, Object.keys(WORK_TYPES).indexOf(taskWorkType(task))] }];
       return (uniqueEntries.length ? uniqueEntries : [{ projectId: "", projectName: task.project, phase: "Sem fase" }]).map((entry) => {
         const phaseProject = projects.find((project) => project.id === entry.projectId);
         return {
@@ -749,6 +774,8 @@ function buildGroupEntries(filtered) {
         .filter((name) => name && projects.some((project) => project.name === name && projectIds.has(project.id)));
       return (names.length ? names : [task.project || "Sem projeto"]).map((label) => ({ task, label, kind: "project", order: [label] }));
     });
+  } else if (groupByMode === "workType") {
+    entries = filtered.map((task) => ({ task, label: WORK_TYPES[taskWorkType(task)], kind: "workType", order: [Object.keys(WORK_TYPES).indexOf(taskWorkType(task))] }));
   } else if (groupByMode === "status") {
     entries = filtered.map((task) => ({ task, label: task.status, kind: "status", order: [statuses.indexOf(task.status)] }));
   } else {
@@ -789,6 +816,7 @@ function groupHeadingTitle(kind, label) {
   if (kind === "phase") return `Fase: ${label}`;
   if (kind === "project") return `Projeto: ${label}`;
   if (kind === "status") return `Status: ${label}`;
+  if (kind === "workType") return `Tipo: ${label}`;
   return label;
 }
 
@@ -848,6 +876,7 @@ function filterFieldOptions(field) {
   if (field === "phase") return (projects.find((project) => project.name === tableFilters.project)?.phases || []).map((phase) => ({ value: phase, label: phase }));
   if (field === "person") return [{ value: NO_PERSON_FILTER, label: "Sem responsável" }, ...people.map((person) => person.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }))];
   if (field === "priority") return priorities.map((priority) => ({ value: priority, label: priority }));
+  if (field === "workType") return Object.entries(WORK_TYPES).map(([value, label]) => ({ value, label }));
   if (field === "team") return [{ value: "internal", label: "Meu time" }, ...teams.map((team) => ({ value: team.id, label: team.name })).sort((first, second) => first.label.localeCompare(second.label, "pt-BR"))];
   return [];
 }
@@ -857,7 +886,7 @@ function sanitizeTableFilters() {
   ["project", "phase", "team"].forEach((field) => {
     if (tableFilters[field] && !filterFieldOptions(field).some((option) => option.value === tableFilters[field])) tableFilters[field] = "";
   });
-  ["person", "priority"].forEach((field) => {
+  MULTI_FILTER_FIELDS.forEach((field) => {
     const valid = new Set(filterFieldOptions(field).map((option) => option.value));
     multiFilters[field] = [...new Set(multiFilters[field])].filter((value) => valid.has(value));
   });
@@ -897,13 +926,14 @@ function multiFilterSummary(field) {
   const options = filterFieldOptions(field);
   if (values.length <= 2) return options.filter((option) => values.includes(option.value)).map((option) => option.label).join(", ");
   if (field === "priority") return `${values.length} prioridades`;
+  if (field === "workType") return `${values.length} tipos`;
   return values.includes(NO_PERSON_FILTER) ? `${values.length} opções` : `${values.length} pessoas`;
 }
 
 function filterValueLabel(field) {
   if (field === "status") return statusSummary();
   if (field === "due") return dueSummary();
-  if (field === "person" || field === "priority") return multiFilterSummary(field);
+  if (MULTI_FILTER_FIELDS.includes(field)) return multiFilterSummary(field);
   return filterFieldOptions(field).find((option) => option.value === tableFilters[field])?.label || tableFilters[field];
 }
 
@@ -961,9 +991,9 @@ function filterPopoverContent(field) {
     return `<div class="filter-popover-title">Prazo (fim previsto)</div><div class="filter-option-list">${presets}</div><div class="filter-popover-subtitle">Personalizado</div><div class="filter-date-range"><label><span>De</span><input type="date" class="filter-date-input" data-due-date="from" value="${escapeHtml(custom.from)}" /></label><label><span>Até</span><input type="date" class="filter-date-input" data-due-date="to" value="${escapeHtml(custom.to)}" /></label></div><small class="filter-popover-note">Com um prazo escolhido, atividades sem data de fim não aparecem.</small>`;
   }
   const options = filterFieldOptions(field);
-  if (field === "person" || field === "priority") {
+  if (MULTI_FILTER_FIELDS.includes(field)) {
     const search = options.length > 8 ? `<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}" />` : "";
-    const checks = options.map((option) => `<label class="filter-check${option.value === NO_PERSON_FILTER ? " filter-check-special" : ""}" data-search-text="${escapeHtml(normalizeSearchText(option.label))}"><input type="checkbox" data-multi-value="${escapeHtml(option.value)}" ${multiFilters[field].includes(option.value) ? "checked" : ""} /><span${field === "priority" ? ` class="priority-pill ${priorityClass(option.value)}"` : ""}>${escapeHtml(option.label)}</span></label>`).join("");
+    const checks = options.map((option) => `<label class="filter-check${option.value === NO_PERSON_FILTER ? " filter-check-special" : ""}" data-search-text="${escapeHtml(normalizeSearchText(option.label))}"><input type="checkbox" data-multi-value="${escapeHtml(option.value)}" ${multiFilters[field].includes(option.value) ? "checked" : ""} /><span${field === "priority" ? ` class="priority-pill ${priorityClass(option.value)}"` : field === "workType" ? ` class="work-type-tag work-type-${escapeHtml(option.value)}"` : ""}>${escapeHtml(option.label)}</span></label>`).join("");
     return `<div class="filter-popover-title">${escapeHtml(FIELD_FILTER_LABELS[field])}</div>${search}<div class="filter-option-list">${checks}</div>`;
   }
   const search = options.length > 8 ? `<input type="search" class="filter-option-search" data-filter-search placeholder="Buscar ${escapeHtml(FIELD_FILTER_LABELS[field].toLocaleLowerCase("pt-BR"))}" />` : "";
@@ -1042,7 +1072,8 @@ function renderTable() {
     if (collapsedGroups.has(groupKey)) continue;
     const deliverableLabels = taskDeliverableNames(task).map(escapeHtml).join(", ");
     const linkedProjects = (task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name).filter(Boolean);
-    const projectLabel = [task.project, ...linkedProjects].join(", ");
+    const projectLabel = [task.project, ...linkedProjects].filter(Boolean).join(", ");
+    const projectWork = isProjectWork(task);
     const people = groupByMode === "person" && groupType === "person" ? [label] : task.executionType === "external" ? [] : task.people || [];
     const taskTeams = getTaskTeamNames(task);
     const taskPhases = [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))];
@@ -1050,8 +1081,10 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? dueSoonLabel(dateDistance(task.end)) : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
-      <td><span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span></td>
+      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeTag(task)}${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
+      <td>${projectWork
+        ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
+        : `<span class="project-name" title="${escapeHtml(projectLabel || "Sem projeto")}">${escapeHtml(projectLabel || "—")}</span>${projectLabel ? '<span class="deliverable-name">Projeto relacionado</span>' : ""}`}</td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
@@ -1133,20 +1166,21 @@ async function deleteProject(projectId) {
   if (!project) return;
   const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === projectId).map((item) => item.id));
   const associatedTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(projectId));
-  const tasksToDelete = associatedTasks.filter((task) => task.project === project.name
+  const tasksToDelete = associatedTasks.filter((task) => isProjectWork(task) && task.project === project.name
     && !(task.projectLinks || []).some((id) => id !== projectId && projects.some((item) => item.id === id)));
   const taskIdsToTransfer = new Set(associatedTasks.filter((task) => !tasksToDelete.includes(task)).map((task) => task.id));
-  const tasksToTransfer = associatedTasks.length - tasksToDelete.length;
-  const confirmed = await askConfirm("Excluir projeto", `Excluir o projeto “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" });
+  const unplannedToKeep = associatedTasks.filter((task) => !isProjectWork(task)).length;
+  const tasksToTransfer = associatedTasks.length - tasksToDelete.length - unplannedToKeep;
+  const confirmed = await askConfirm("Excluir projeto", `Excluir o projeto “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}${unplannedToKeep ? `; ${unplannedToKeep} ${unplannedToKeep === 1 ? "atividade não planejada relacionada será mantida" : "atividades não planejadas relacionadas serão mantidas"}, sem projeto` : ""}. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" });
   if (!confirmed) return;
 
   const deletedTaskIds = new Set(tasksToDelete.map((task) => task.id));
   tasks = tasks.filter((task) => !deletedTaskIds.has(task.id)).map((task) => {
     const remainingProjectLinks = [...new Set((task.projectLinks || []).filter((id) => id !== projectId && projects.some((item) => item.id === id)))];
     const remainingDeliverableIds = getTaskDeliverableIds(task).filter((id) => !projectDeliverableIds.has(id));
-    let primaryProject = task.project;
+    let primaryProject = !isProjectWork(task) && task.project === project.name ? "" : task.project;
     let nextProjectLinks = remainingProjectLinks;
-    if (task.project === project.name && remainingProjectLinks.length) {
+    if (isProjectWork(task) && task.project === project.name && remainingProjectLinks.length) {
       const newPrimary = projects.find((item) => item.id === remainingProjectLinks[0]);
       if (newPrimary) {
         primaryProject = newPrimary.name;
@@ -1480,7 +1514,7 @@ function renderFlowchart() {
   projectSelect.value = selectedFlowProjectId;
   const project = projects.find((item) => item.id === selectedFlowProjectId);
   const projectDeliverables = project ? deliverables.filter((deliverable) => deliverable.projectId === project.id && !deliverable.hiddenFromFlowchart && deliverable.phase !== BACKLOG_PHASE) : [];
-  const projectTasks = project ? tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id)) : [];
+  const projectTasks = project ? tasks.filter((task) => isProjectWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id))) : [];
   const projectPhases = project ? [...new Set([...(project.phases || []), ...projectDeliverables.map((item) => item.phase).filter(Boolean)])].filter((phase) => phase !== BACKLOG_PHASE) : [];
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
   const taskDeliverablePaths = new Map(projectTasks.map((task) => [task.id, new Set(getTaskDeliverableIds(task).filter((id) => projectDeliverableIds.has(id)))]));
@@ -1563,7 +1597,7 @@ function renderFlowchart() {
   projectList.classList.toggle("hidden", !showProjectList);
   if (showProjectList) {
     projectList.innerHTML = `<h2>Escolha um projeto</h2><div class="flow-project-cards">${visibleProjects.map((item) => {
-      const taskCount = tasks.filter((task) => task.project === item.name || (task.projectLinks || []).includes(item.id)).length;
+      const taskCount = tasks.filter((task) => isProjectWork(task) && (task.project === item.name || (task.projectLinks || []).includes(item.id))).length;
       const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === item.id).length;
       return `<button type="button" class="flow-project-card" data-flow-project="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${taskCount} atividades · ${deliverableCount} entregáveis</small><span class="status-pill ${item.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(item.status)}</span></button>`;
     }).join("")}</div>`;
@@ -1649,7 +1683,7 @@ function chooseNewDeliverable() {
 function openShareDialog() {
   const project = projects.find((item) => item.id === selectedFlowProjectId);
   const projectDeliverables = deliverables.filter((item) => item.projectId === project?.id && !isDeliverableCompleted(item) && !isDeliverableFrozen(item));
-  const availableTasks = tasks.filter((task) => !projectDeliverables.every((deliverable) => getTaskDeliverableIds(task).includes(deliverable.id)));
+  const availableTasks = tasks.filter((task) => isProjectWork(task) && !projectDeliverables.every((deliverable) => getTaskDeliverableIds(task).includes(deliverable.id)));
   if (!projectDeliverables.length) return showToast("Crie primeiro um entregável neste projeto.");
   if (!availableTasks.length) return showToast("Não há atividades de outros projetos para compartilhar.");
   document.querySelector("#share-task-select").innerHTML = availableTasks.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.name)} · ${escapeHtml(task.project)}</option>`).join("");
@@ -2035,7 +2069,7 @@ function chooseApplyWorkflow(relation) {
   if (fromTask) {
     const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === project.id).map((item) => item.id));
     const candidates = tasks
-      .filter((task) => `task:${task.id}` !== sourceId && (task.project === project.name || (task.projectLinks || []).includes(project.id)))
+      .filter((task) => `task:${task.id}` !== sourceId && isProjectWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id)))
       .filter((task) => getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)))
       // Só atividades que não criariam ciclo: a escolhida não pode levar de volta à atividade de origem
       .filter((task) => !hasGraphPath(`task:${task.id}`, sourceId, graphEdges))
@@ -2363,6 +2397,13 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#task-name").value = task?.name || "";
   document.querySelector("#task-project").value = task?.project || defaultProject || "";
   document.querySelector("#task-deliverable").value = initialDeliverableId || "";
+  // Criada pelo fluxograma: sempre de projeto. Nova pela tabela: não planejada. Atividade de projeto existente não muda de tipo (está no fluxograma).
+  const fromFlow = !task && Boolean(pendingFlowCreation || defaultProject);
+  const workTypeSelect = document.querySelector("#task-work-type");
+  workTypeSelect.value = task ? taskWorkType(task) : fromFlow ? "project" : "unplanned";
+  workTypeSelect.disabled = fromFlow || (task && isProjectWork(task));
+  document.querySelector("#task-work-type-note").textContent = fromFlow ? "Criada pelo fluxograma: atividade de projeto." : task && isProjectWork(task) ? "Atividade do fluxograma do projeto: o tipo não pode ser alterado." : "";
+  updateTaskWorkTypeFields();
   document.querySelector("#task-execution-type").value = task?.executionType || "internal";
   document.querySelector("#task-people").value = task?.executionType === "external" ? "" : (task?.people || []).join(", ");
   renderTaskTeamOptions(task?.teamIds || []);
@@ -2385,6 +2426,17 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   elements.dialog.showModal();
 }
 
+// Projeto: projeto obrigatório e entregável. Não planejada: projeto relacionado opcional. Sustentação: sem projeto.
+function updateTaskWorkTypeFields() {
+  const type = document.querySelector("#task-work-type").value;
+  const projectSelect = document.querySelector("#task-project");
+  document.querySelector("#task-project-field").classList.toggle("hidden", type === "support");
+  document.querySelector("#task-deliverable-field").classList.toggle("hidden", type !== "project");
+  document.querySelector("#task-project-label").innerHTML = type === "project" ? "Projeto <b>*</b>" : "Projeto relacionado (opcional)";
+  projectSelect.required = taskDialogMode !== "workflow" && type === "project";
+  if (projectSelect.options[0]) projectSelect.options[0].textContent = type === "project" ? "Selecione um projeto" : "Nenhum";
+}
+
 function refreshTaskOptions(selectedProject = "", selectedDeliverableId = "") {
   const projectSelect = document.querySelector("#task-project");
   const activeProjects = projects.filter((project) => project.status !== "Encerrado");
@@ -2394,6 +2446,7 @@ function refreshTaskOptions(selectedProject = "", selectedDeliverableId = "") {
   projectSelect.innerHTML = `<option value="">Selecione um projeto</option>${options.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}`;
   projectSelect.value = selectedProject;
   refreshDeliverableOptions(selectedProject, selectedDeliverableId);
+  if (document.querySelector("#task-work-type").value !== "project" && projectSelect.options[0]) projectSelect.options[0].textContent = "Nenhum";
   closePeopleSuggestions();
 }
 
@@ -2571,8 +2624,11 @@ function handleTaskSave(event) {
   if (taskDialogMode === "workflow") return handleWorkflowActivitySave();
   const id = document.querySelector("#task-id").value || crypto.randomUUID();
   const oldTask = tasks.find((item) => item.id === id);
-  const projectName = document.querySelector("#task-project").value.trim();
-  const deliverableId = document.querySelector("#task-deliverable").value;
+  // Atividade de projeto não deixa de ser de projeto; criada pelo fluxograma, é sempre de projeto.
+  const workType = oldTask && isProjectWork(oldTask) ? "project" : pendingFlowCreation && !oldTask ? "project" : document.querySelector("#task-work-type").value;
+  const projectWork = workType === "project";
+  const projectName = workType === "support" ? "" : document.querySelector("#task-project").value.trim();
+  const deliverableId = projectWork ? document.querySelector("#task-deliverable").value : "";
   const end = document.querySelector("#task-end").value;
   const status = document.querySelector("#task-status").value;
   const enteredActualStart = document.querySelector("#task-actual-start").value;
@@ -2583,8 +2639,8 @@ function handleTaskSave(event) {
   const peopleByName = new Map(people.map((person) => [person.name.toLocaleLowerCase("pt-BR"), person.name]));
   const unknownPeople = selectedPeople.filter((name) => !peopleByName.has(name.toLocaleLowerCase("pt-BR")));
   const project = projects.find((item) => item.name === projectName);
-  if (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)) {
-    showTaskError("Cadastre ou selecione um projeto ativo antes de salvar a atividade.", "general", "#task-project");
+  if (projectWork ? (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)) : (projectName && (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)))) {
+    showTaskError(projectWork ? "Cadastre ou selecione um projeto ativo antes de salvar a atividade." : "Selecione um projeto ativo ou deixe o projeto relacionado em branco.", "general", "#task-project");
     return;
   }
   if (deliverableId && !deliverables.some((item) => item.id === deliverableId && item.projectId === project.id)) {
@@ -2621,10 +2677,11 @@ function handleTaskSave(event) {
   const task = {
     id,
     name: document.querySelector("#task-name").value.trim(),
+    workType,
     project: projectName,
-    projectLinks: oldTask?.projectLinks || [],
+    projectLinks: projectWork ? oldTask?.projectLinks || [] : [],
     deliverableId: deliverableId || "",
-    sharedDeliverableIds: oldTask?.sharedDeliverableIds || [],
+    sharedDeliverableIds: projectWork ? oldTask?.sharedDeliverableIds || [] : [],
     executionType,
     teamIds: selectedTeamIds,
     handoffs: handoffDraft
@@ -2649,6 +2706,12 @@ function handleTaskSave(event) {
   }
   if (oldTask && (oldTask.start !== task.start || oldTask.end !== task.end)) {
     task.replans.push({ oldStart: oldTask.start, oldEnd: oldTask.end, newStart: task.start, newEnd: task.end, changedAt: new Date().toISOString(), reason: "" });
+  }
+  if (!projectWork) {
+    // Fora do fluxograma: sem ligações nem posição.
+    tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
+    logTaskStatusHistory(task, oldTask ? oldTask.status : "");
+    return finishTaskSave(oldTask);
   }
   const taskNodeId = `task:${task.id}`;
   const sourceId = oldTask ? taskNodeId : pendingFlowCreation?.sourceId || `project:${project.id}`;
@@ -2726,6 +2789,10 @@ function handleTaskSave(event) {
       }
     }
   }
+  finishTaskSave(oldTask, true);
+}
+
+function finishTaskSave(oldTask, projectWork = false) {
   pendingFlowCreation = null;
   saveAll();
   elements.dialog.close();
@@ -2733,7 +2800,7 @@ function handleTaskSave(event) {
   renderTable();
   if (currentView === "flowchart") {
     renderFlowchart();
-    if (!oldTask) flowchart?.autoLayout(null, false);
+    if (!oldTask && projectWork) flowchart?.autoLayout(null, false);
   }
   else if (currentView !== "team") renderSecondary(currentView);
   showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada à tabela do time.");
@@ -3862,7 +3929,7 @@ function exportTableXlsx() {
     return;
   }
   const columns = [
-    { title: "Atividade", width: 40 }, { title: "Projeto", width: 24 }, { title: "Entregável", width: 24 }, { title: "Fase", width: 18 },
+    { title: "Atividade", width: 40 }, { title: "Tipo de trabalho", width: 20 }, { title: "Projeto", width: 24 }, { title: "Entregável", width: 24 }, { title: "Fase", width: 18 },
     { title: "Time", width: 20 }, { title: "Envio ao time externo", width: 24 }, { title: "Envios registrados", width: 50 }, { title: "Pessoas", width: 24 },
     { title: "Início", width: 12 }, { title: "Fim", width: 12 }, { title: "Status", width: 14 }, { title: "Prioridade", width: 12 }, { title: "Esforço (h)", width: 12 },
   ];
@@ -3872,6 +3939,7 @@ function exportTableXlsx() {
     const effort = Number(task.effort);
     return [
       { text: task.name },
+      { text: WORK_TYPES[taskWorkType(task)] },
       { text: [task.project, ...linkedProjects].filter(Boolean).join(", ") },
       { text: taskDeliverableNames(task).join(", ") },
       { text: [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))].join(", ") },
@@ -4149,6 +4217,7 @@ document.addEventListener("keydown", (event) => {
 });
 elements.dialog.addEventListener("close", closePeopleSuggestions);
 document.querySelector("#task-project").addEventListener("change", (event) => refreshDeliverableOptions(event.target.value));
+document.querySelector("#task-work-type").addEventListener("change", updateTaskWorkTypeFields);
 document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((button) => {
   button.addEventListener("click", () => {
     const dialogId = button.dataset.closeDialog || button.dataset.cancelDialog;
@@ -4382,7 +4451,7 @@ flowchart = createFlowchart(flowContainer, {
   },
   onEdgesChange: (updatedEdges) => {
     const project = projects.find((item) => item.id === selectedFlowProjectId);
-    const visibleTasks = tasks.filter((task) => task.project === project?.name || (task.projectLinks || []).includes(project?.id));
+    const visibleTasks = tasks.filter((task) => isProjectWork(task) && (task.project === project?.name || (task.projectLinks || []).includes(project?.id)));
     const visibleDeliverables = deliverables.filter((item) => item.projectId === project?.id);
     const visibleIds = new Set([
       ...(project ? [`project:${project.id}`] : []),
