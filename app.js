@@ -909,19 +909,6 @@ function renderMetrics() {
     return `<button type="button" class="metric metric-action${selected ? " selected" : ""}" data-metric-action="${escapeHtml(action)}" aria-pressed="${selected}" title="${escapeHtml(title)}">${content}</button>`;
   }).join("");
   document.querySelector("#notification-count").textContent = String(getNotifications().length);
-  updateInProgressCount();
-}
-
-// Menu Atividades: total de atividades em andamento, sem depender dos filtros da tela.
-// Ficam de fora as de projetos e melhorias encerrados; some quando não há nenhuma.
-function updateInProgressCount() {
-  const activePlanIds = new Set(projects.filter((project) => project.status !== "Encerrado").map((project) => project.id));
-  const count = tasks.filter((task) => task.status === "Em andamento" && isTaskInProjects(task, activePlanIds)).length;
-  const badge = document.querySelector("#in-progress-count");
-  badge.textContent = String(count);
-  badge.classList.toggle("hidden", count === 0);
-  badge.title = `${count} ${count === 1 ? "atividade em andamento" : "atividades em andamento"}`;
-  badge.setAttribute("aria-label", badge.title);
 }
 
 function filterFieldOptions(field) {
