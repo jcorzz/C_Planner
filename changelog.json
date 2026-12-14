@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.11.2",
+		"date": "2026-12-14",
+		"changes": [
+			"Melhorias: novo campo Responsável (meu time). As novas atividades do meu time na melhoria, criadas no formulário, no fluxograma ou por workflow, já vêm com essa pessoa; casos pontuais podem ser trocados na própria atividade.",
+			"Ao trocar o responsável da melhoria, o app oferece passar as atividades pendentes para a nova pessoa (ou, na primeira definição, atribuir as que estão sem responsável). A troca fica registrada no Histórico.",
+			"O responsável aparece na lista de melhorias e no relatório PDF."
+		]
+	},
+	{
 		"version": "0.11.1",
 		"date": "2026-12-14",
 		"changes": [
