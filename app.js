@@ -354,10 +354,25 @@ function buildProjectReportHtml(project) {
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || "—")}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
   // Melhoria: plano de ação agrupado por entregável (pendentes: em andamento, bloqueadas e não iniciadas)
-  const pendingOrder = { "Em andamento": 0, "Bloqueada": 1, "Não iniciada": 2 };
-  const pendingTasks = tasks
-    .filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status in pendingOrder)
-    .sort((a, b) => pendingOrder[a.status] - pendingOrder[b.status] || String(a.actualStart || a.start || "9999").localeCompare(String(b.actualStart || b.start || "9999")));
+  // Ordem do fluxograma: cada atividade vem depois das que a antecedem nas ligações (paralelas na mesma etapa)
+  const pendingStatuses = ["Em andamento", "Bloqueada", "Não iniciada"];
+  const planTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id));
+  const flowRank = new Map(planTasks.map((task) => [`task:${task.id}`, 0]));
+  const flowEdges = graphEdges.filter((edge) => flowRank.has(edge.source) && flowRank.has(edge.target));
+  for (let pass = 0; pass < planTasks.length; pass += 1) {
+    let changed = false;
+    for (const edge of flowEdges) {
+      const next = flowRank.get(edge.source) + 1;
+      if (flowRank.get(edge.target) < next && next < planTasks.length) {
+        flowRank.set(edge.target, next);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const pendingTasks = planTasks
+    .filter((task) => pendingStatuses.includes(task.status))
+    .sort((a, b) => flowRank.get(`task:${a.id}`) - flowRank.get(`task:${b.id}`) || String(a.actualStart || a.start || "9999").localeCompare(String(b.actualStart || b.start || "9999")));
   const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || getTaskTeamNames(task).join(", ") || "—")}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
   const planGroup = (title, status, groupTasks, emptyText) => `<tbody><tr class="group-row"><th colspan="4">${escapeHtml(title)}</th><th>${escapeHtml(status)}</th></tr>${groupTasks.map(pendingTaskRow).join("") || (emptyText ? `<tr><td colspan="5" class="muted">${emptyText}</td></tr>` : "")}</tbody>`;
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
