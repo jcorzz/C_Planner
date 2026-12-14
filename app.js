@@ -107,14 +107,14 @@ function loadJson(key, fallback) {
 }
 
 function normalizeNotificationSettings(value) {
-  const normalizeKind = (kind) => {
+  const normalizeKind = (kind, defaultDays = 1) => {
     const days = Number.parseInt(kind?.daysBefore, 10);
     return {
       enabled: typeof kind?.enabled === "boolean" ? kind.enabled : true,
-      daysBefore: Number.isFinite(days) ? Math.min(NOTIFICATION_MAX_DAYS, Math.max(0, days)) : 1,
+      daysBefore: Number.isFinite(days) ? Math.min(NOTIFICATION_MAX_DAYS, Math.max(0, days)) : defaultDays,
     };
   };
-  return { tasks: normalizeKind(value?.tasks), checklist: normalizeKind(value?.checklist) };
+  return { tasks: normalizeKind(value?.tasks), checklist: normalizeKind(value?.checklist), absences: normalizeKind(value?.absences, 7) };
 }
 
 function loadStoredValue(key, fallback) {
@@ -627,6 +627,7 @@ function matchesQuickFilter(task, filter) {
   if (filter === "handoff") return hasPendingHandoff(task);
   if (filter === "internal") return task.executionType !== "external";
   if (filter === "external") return task.executionType === "external";
+  if (filter === "absence") return taskAbsenceConflicts(task).length > 0;
   return true;
 }
 
@@ -911,7 +912,20 @@ function getNotifications() {
       if (item.due && !item.done && dateDistance(item.due) <= notificationSettings.checklist.daysBefore) items.push({ task, date: item.due, title: item.text, kind: "Checklist" });
     }
   }
+  if (notificationSettings.absences.enabled) items.push(...absenceNotifications());
   return items.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Ausência próxima (ou em curso) de pessoa ativa com atividades pendentes no período.
+function absenceNotifications() {
+  const today = todayValue();
+  return people.filter(isRegistryActive).flatMap((person) => (person.absences || [])
+    .filter((absence) => absence?.start && absenceEnd(absence) >= today && dateDistance(absence.start) <= notificationSettings.absences.daysBefore)
+    .map((absence) => {
+      const affected = tasks.filter((task) => (task.people || []).includes(person.name) && taskAbsenceConflicts(task).some((item) => item.absence.id === absence.id));
+      return affected.length ? { absence, person, affected, date: absence.start, title: `${person.name} · ${absenceLabel(absence)}`, kind: "Ausência" } : null;
+    })
+    .filter(Boolean));
 }
 
 function notificationDueLabel(date) {
@@ -1171,7 +1185,7 @@ function renderTable() {
           : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
-      <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
+      <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
@@ -1325,9 +1339,14 @@ function renderSecondary(view) {
     renderPeopleView(target);
   } else if (view === "notifications") {
     const upcoming = getNotifications();
-    const notificationsOff = !notificationSettings.tasks.enabled && !notificationSettings.checklist.enabled;
+    const notificationsOff = !notificationSettings.tasks.enabled && !notificationSettings.checklist.enabled && !notificationSettings.absences.enabled;
+    const absenceRow = ({ person, absence, affected, title }) => {
+      const distance = dateDistance(absence.start);
+      const when = distance <= 0 ? "Ausente agora" : distance === 1 ? "Sai amanhã" : `Sai em ${distance} dias`;
+      return `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${affected.length} ${affected.length === 1 ? "atividade pendente" : "atividades pendentes"} no período: ${affected.map((task) => escapeHtml(task.name)).join(", ")}</small></div><span class="status-pill status-blocked">${when}</span></div>`;
+    };
     const emptyMessage = notificationsOff ? "As notificações estão desligadas. Ative-as em Configurações e backup." : "Nenhum lembrete próximo no momento.";
-    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map(({ task, date, title, kind }) => `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${kind === "Checklist" ? `Checklist da atividade “${escapeHtml(task.name)}” · ` : ""}${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill ${dateDistance(date) < 0 ? "status-overdue" : "status-blocked"}">${notificationDueLabel(date)}</span></div>`).join("") : `<div class="secondary-empty">${emptyMessage}</div>`}</div>`;
+    target.innerHTML = `<div class="secondary-list">${upcoming.length ? upcoming.map((item) => item.kind === "Ausência" ? absenceRow(item) : (({ task, date, title, kind }) => `<div class="secondary-row"><div><strong>${escapeHtml(title)}</strong><small>${kind === "Checklist" ? `Checklist da atividade “${escapeHtml(task.name)}” · ` : ""}${escapeHtml(task.project)} · ${(task.people || []).map(escapeHtml).join(", ") || "Sem responsável"}</small></div><span class="status-pill ${dateDistance(date) < 0 ? "status-overdue" : "status-blocked"}">${notificationDueLabel(date)}</span></div>`)(item)).join("") : `<div class="secondary-empty">${emptyMessage}</div>`}</div>`;
   } else if (view === "settings") {
     target.innerHTML = `<div class="secondary-list"><div class="secondary-row"><div><strong>Backup dos dados</strong><small>Atividades, times e feriados cadastrados neste navegador.</small></div><span>${tasks.length} atividades</span></div><div class="secondary-row"><div><strong>Feriados importados</strong><small>Datas carregadas de arquivos de calendário .ics.</small></div><span>${holidays.length} datas</span></div></div><div class="settings-actions"><button class="button button-primary" id="settings-export">⇧ Exportar backup</button><button class="button button-secondary" id="settings-import">⇩ Importar backup</button><button class="button button-secondary" id="settings-ics">＋ Importar calendário .ics</button><button class="button button-secondary" id="settings-update">⟳ Buscar atualizações</button></div>`;
     renderNotificationSettings(target);
@@ -1488,9 +1507,9 @@ function renderNotificationSettings(target) {
   section.className = "team-settings notification-settings";
   const row = (key, label) => {
     const config = notificationSettings[key];
-    return `<div class="notification-setting-row"><label class="team-checkbox"><input type="checkbox" data-notify-enabled="${key}" ${config.enabled ? "checked" : ""} /> ${label}</label><label class="notification-days">Avisar <input type="number" min="0" max="${NOTIFICATION_MAX_DAYS}" step="1" data-notify-days="${key}" value="${config.daysBefore}" ${config.enabled ? "" : "disabled"} aria-label="Dias de antecedência para ${label.toLocaleLowerCase("pt-BR")}" /> dias antes do vencimento</label></div>`;
+    return `<div class="notification-setting-row"><label class="team-checkbox"><input type="checkbox" data-notify-enabled="${key}" ${config.enabled ? "checked" : ""} /> ${label}</label><label class="notification-days">Avisar <input type="number" min="0" max="${NOTIFICATION_MAX_DAYS}" step="1" data-notify-days="${key}" value="${config.daysBefore}" ${config.enabled ? "" : "disabled"} aria-label="Dias de antecedência para ${label.toLocaleLowerCase("pt-BR")}" /> dias antes ${key === "absences" ? "do início" : "do vencimento"}</label></div>`;
   };
-  section.innerHTML = `<div class="team-settings-heading"><div><h2>Notificações</h2><p>Escolha o que entra no contador de notificações e com quantos dias de antecedência (0 = só no dia do vencimento). Itens vencidos continuam aparecendo até serem concluídos.</p></div></div><div class="notification-setting-list">${row("tasks", "Atividades")}${row("checklist", "Itens do checklist")}</div>`;
+  section.innerHTML = `<div class="team-settings-heading"><div><h2>Notificações</h2><p>Escolha o que entra no contador de notificações e com quantos dias de antecedência (0 = só no dia do vencimento). Itens vencidos continuam aparecendo até serem concluídos.</p></div></div><div class="notification-setting-list">${row("tasks", "Atividades")}${row("checklist", "Itens do checklist")}${row("absences", "Ausências com atividades pendentes")}</div>`;
   target.querySelector(".settings-actions").before(section);
   const applyChange = () => {
     saveAll();
@@ -1523,6 +1542,126 @@ function personTasks(person) {
   return tasks.filter((task) => (task.people || []).includes(person.name));
 }
 
+// ===== Ausências (férias, folgas): períodos por pessoa, usados nos avisos de alocação =====
+const ABSENCE_TYPES = ["Férias", "Folga", "Outro"];
+const absenceEnd = (absence) => absence.end || absence.start;
+const todayValue = () => localDateValue(new Date());
+
+function personAbsences(name) {
+  return (people.find((person) => person.name === name)?.absences || []).filter((absence) => absence?.start);
+}
+
+function absenceLabel(absence) {
+  const end = absenceEnd(absence);
+  const period = end === absence.start ? shortDateLabel(absence.start) : `${shortDateLabel(absence.start)} a ${shortDateLabel(end)}`;
+  return `${absence.type || "Ausência"} ${period}`;
+}
+
+// Período da atividade: início real ou previsto até o fim previsto (sem datas, não há conflito).
+function taskPeriod(task) {
+  const start = task.actualStart || task.start || task.end;
+  const end = task.end || start;
+  return start ? [start, end < start ? start : end] : null;
+}
+
+function absenceConflicts(names, period) {
+  if (!period) return [];
+  const [start, end] = period;
+  return names.flatMap((name) => personAbsences(name)
+    .filter((absence) => absence.start <= end && absenceEnd(absence) >= start)
+    .map((absence) => ({ name, absence })));
+}
+
+// Responsáveis do meu time ausentes durante o período de uma atividade pendente.
+function taskAbsenceConflicts(task) {
+  if (task.executionType === "external" || CLOSED_TASK_STATUSES.includes(task.status)) return [];
+  const period = taskPeriod(task);
+  // Ausências que já terminaram não geram aviso.
+  return absenceConflicts(task.people || [], period).filter(({ absence }) => absenceEnd(absence) >= todayValue());
+}
+
+function absenceConflictsFor(task, name) {
+  return conflictText(taskAbsenceConflicts(task).filter((item) => item.name === name)).replace(`${name}: `, "");
+}
+
+// Formulário da atividade: avisa se algum responsável estará ausente no período.
+function updateTaskAbsenceWarning() {
+  const warning = document.querySelector("#task-absence-warning");
+  const internal = document.querySelector("#task-execution-type").value === "internal" && taskDialogMode === "task";
+  const status = document.querySelector("#task-status").value;
+  const draft = { executionType: internal ? "internal" : "external", status, people: splitList(document.querySelector("#task-people").value), start: document.querySelector("#task-start").value, end: document.querySelector("#task-end").value, actualStart: document.querySelector("#task-actual-start").value };
+  const conflicts = internal ? taskAbsenceConflicts(draft) : [];
+  warning.textContent = conflicts.length ? `⚠ Ausência no período da atividade: ${conflictText(conflicts)}.` : "";
+  warning.hidden = !conflicts.length;
+}
+
+function conflictText(conflicts) {
+  return conflicts.map(({ name, absence }) => `${name}: ${absenceLabel(absence)}`).join("; ");
+}
+
+// Situação da pessoa: ausente hoje ou próxima ausência.
+function personAbsenceStatus(person) {
+  const today = todayValue();
+  const upcoming = (person.absences || []).filter((absence) => absence?.start && absenceEnd(absence) >= today).sort((a, b) => a.start.localeCompare(b.start));
+  const current = upcoming.find((absence) => absence.start <= today);
+  const state = current && (current.type === "Folga" ? "De folga" : current.type === "Férias" ? "Em férias" : "Ausente");
+  if (current) return { current: true, text: absenceEnd(current) === today ? `${state} hoje` : `${state} até ${shortDateLabel(absenceEnd(current))}` };
+  return upcoming[0] ? { current: false, text: `Próxima ausência: ${absenceLabel(upcoming[0])}` } : null;
+}
+
+function openAbsenceDialog(personId) {
+  let showPast = false;
+  const dialog = document.createElement("dialog");
+  dialog.className = "task-dialog entity-dialog absence-dialog";
+  const person = () => people.find((item) => item.id === personId);
+  const render = () => {
+    const current = person();
+    if (!current) return dialog.close();
+    const today = todayValue();
+    const all = [...(current.absences || [])].sort((a, b) => a.start.localeCompare(b.start));
+    const past = all.filter((absence) => absenceEnd(absence) < today);
+    const visible = showPast ? all : all.filter((absence) => absenceEnd(absence) >= today);
+    const rows = visible.map((absence) => `<div class="absence-row${absenceEnd(absence) < today ? " absence-past" : ""}"><span class="absence-type">${escapeHtml(absence.type)}</span><span>${escapeHtml(absenceEnd(absence) === absence.start ? fullDateLabel(absence.start) : `${fullDateLabel(absence.start)} a ${fullDateLabel(absenceEnd(absence))}`)}</span><span class="absence-note">${escapeHtml(absence.note || "")}</span><button type="button" class="row-actions" data-remove-absence="${escapeHtml(absence.id)}" title="Remover ausência" aria-label="Remover ausência">×</button></div>`).join("")
+      || '<div class="secondary-empty">Nenhuma ausência futura cadastrada.</div>';
+    dialog.innerHTML = `<form method="dialog"><div class="dialog-header"><div><div class="eyebrow">AUSÊNCIAS</div><h2>${escapeHtml(current.name)}</h2></div><button class="dialog-close" type="button" data-close aria-label="Fechar">×</button></div>
+      <p class="section-description">Férias, folgas e outras ausências. As atividades do período ganham aviso na alocação.</p>
+      <div class="absence-list">${rows}</div>
+      ${past.length ? `<button type="button" class="link-button" data-toggle-past>${showPast ? "Ocultar anteriores" : `Mostrar anteriores (${past.length})`}</button>` : ""}
+      <div class="absence-add"><label class="form-field"><span>Tipo</span><select data-absence-type>${ABSENCE_TYPES.map((type) => `<option>${type}</option>`).join("")}</select></label><label class="form-field"><span>De <b>*</b></span><input type="date" data-absence-start /></label><label class="form-field"><span>Até</span><input type="date" data-absence-end /></label><label class="form-field absence-note-field"><span>Observação</span><input data-absence-note maxlength="80" placeholder="Opcional" /></label><button type="button" class="button button-primary action-button" data-add-absence>＋ Adicionar</button></div>
+      <small class="field-note">Deixe "Até" vazio para uma ausência de um dia só.</small>
+      <div class="dialog-actions"><button class="button button-secondary" type="button" data-close>Fechar</button></div></form>`;
+    dialog.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+    dialog.querySelector("[data-toggle-past]")?.addEventListener("click", () => { showPast = !showPast; render(); });
+    dialog.querySelectorAll("[data-remove-absence]").forEach((button) => button.addEventListener("click", () => {
+      updateAbsences(current.id, (current.absences || []).filter((absence) => absence.id !== button.dataset.removeAbsence));
+      render();
+    }));
+    dialog.querySelector("[data-add-absence]").addEventListener("click", () => {
+      const start = dialog.querySelector("[data-absence-start]").value;
+      const endInput = dialog.querySelector("[data-absence-end]").value;
+      const end = endInput && endInput !== start ? endInput : "";
+      if (!start) return showToast("Informe a data de início da ausência.");
+      if (end && end < start) return showToast("A data final precisa ser igual ou posterior à inicial.");
+      const overlap = (current.absences || []).find((absence) => absence.start <= (end || start) && absenceEnd(absence) >= start);
+      if (overlap) return showToast(`Já existe uma ausência nesse período: ${absenceLabel(overlap)}.`);
+      updateAbsences(current.id, [...(current.absences || []), { id: crypto.randomUUID(), type: dialog.querySelector("[data-absence-type]").value, start, end, note: dialog.querySelector("[data-absence-note]").value.trim() }]);
+      render();
+      showToast("Ausência adicionada.");
+    });
+  };
+  dialog.addEventListener("close", () => { dialog.remove(); renderSecondary("people"); });
+  document.body.append(dialog);
+  render();
+  dialog.showModal();
+}
+
+function updateAbsences(personId, absences) {
+  people = people.map((person) => person.id === personId ? { ...person, absences: absences.sort((a, b) => a.start.localeCompare(b.start)) } : person);
+  saveAll();
+  renderTable();
+  renderMetrics();
+}
+
 function teamTasks(team) {
   return tasks.filter((task) => (task.teamIds || []).includes(team.id));
 }
@@ -1536,7 +1675,10 @@ function registryRow(item, kind, relatedTasks, details) {
     ? (relatedTasks.length ? `<button class="button button-secondary action-button" data-registry-toggle="${kind}" data-id="${id}" title="Possui atividades vinculadas; inative para deixar de sugerir">Inativar</button>` : "")
     : `<button class="button button-secondary action-button" data-registry-toggle="${kind}" data-id="${id}">Reativar</button>`;
   const removeButton = relatedTasks.length ? "" : `<button class="button button-secondary action-button team-delete-button" data-registry-remove="${kind}" data-id="${id}">Remover</button>`;
-  return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(item.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}</strong><small>${summary}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-registry-edit="${kind}" data-id="${id}">Editar</button>${toggleButton}${removeButton}</div></div>`;
+  const absence = kind === "person" && active ? personAbsenceStatus(item) : null;
+  const absenceBadge = absence ? ` <span class="absence-badge${absence.current ? " current" : ""}">${escapeHtml(absence.text)}</span>` : "";
+  const absenceButton = kind === "person" ? `<button class="button button-secondary action-button" data-person-absences="${id}">Ausências</button>` : "";
+  return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(item.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}${absenceBadge}</strong><small>${summary}</small></div><div class="secondary-row-actions">${absenceButton}<button class="button button-secondary action-button" data-registry-edit="${kind}" data-id="${id}">Editar</button>${toggleButton}${removeButton}</div></div>`;
 }
 
 function renderPeopleView(target) {
@@ -1555,6 +1697,7 @@ function renderPeopleView(target) {
   bindShareMenu(target, () => (peopleTab === "teams" ? "teams" : "people"));
   target.querySelectorAll("[data-registry-edit]").forEach((button) => button.addEventListener("click", () => (button.dataset.registryEdit === "person" ? openPersonDialog(button.dataset.id) : openTeamDialog(button.dataset.id))));
   target.querySelectorAll("[data-registry-toggle]").forEach((button) => button.addEventListener("click", () => toggleRegistryActive(button.dataset.registryToggle, button.dataset.id)));
+  target.querySelectorAll("[data-person-absences]").forEach((button) => button.addEventListener("click", () => openAbsenceDialog(button.dataset.personAbsences)));
   target.querySelectorAll("[data-registry-remove]").forEach((button) => button.addEventListener("click", () => removeRegistryItem(button.dataset.registryRemove, button.dataset.id)));
 }
 
@@ -2630,6 +2773,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   setTaskTab("general");
   document.querySelector("#task-people").dataset.ownerDefault = "";
   if (!task) applyImprovementOwnerDefault();
+  updateTaskAbsenceWarning();
   elements.dialog.showModal();
 }
 
@@ -2805,6 +2949,13 @@ function updatePeopleSuggestions() {
     option.className = "people-suggestion";
     option.setAttribute("role", "option");
     option.textContent = person.name;
+    const absence = personAbsenceStatus(person);
+    if (absence) {
+      const hint = document.createElement("small");
+      hint.className = `absence-hint${absence.current ? " current" : ""}`;
+      hint.textContent = absence.text;
+      option.append(hint);
+    }
     option.addEventListener("pointerdown", (event) => event.preventDefault());
     option.addEventListener("click", () => {
       const completedNames = parts.slice(0, -1).map((name) => name.trim()).filter(Boolean);
@@ -4594,6 +4745,10 @@ document.querySelector("#task-project").addEventListener("change", (event) => {
   refreshDeliverableOptions(event.target.value);
   const deliverableSelect = document.querySelector("#task-deliverable");
   if (document.querySelector("#task-work-type").value === "improvement" && deliverableSelect.options.length === 2) deliverableSelect.value = deliverableSelect.options[1].value;
+});
+["#task-people", "#task-start", "#task-end", "#task-actual-start", "#task-status", "#task-execution-type"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("input", updateTaskAbsenceWarning);
+  document.querySelector(selector).addEventListener("change", updateTaskAbsenceWarning);
 });
 document.querySelector("#task-work-type").addEventListener("change", () => {
   updateTaskWorkTypeFields();
