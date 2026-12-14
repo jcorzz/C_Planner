@@ -34,6 +34,7 @@
 .action-button { min-height: 26px; padding: 0 9px; font-size: 9px; }
 .field-note { color: #87938a; font-size: 9px; font-weight: 400; }
 .secondary-heading-actions { display: flex; align-items: center; gap: 9px; }
+.secondary-heading-actions .button { white-space: nowrap; }
 .project-status-filter { min-height: 32px; padding: 0 9px; border: 1px solid #dfe5df; border-radius: 5px; color: #47574d; background: #fff; font: inherit; font-size: 10px; }
 .flow-heading { align-items: end; margin-bottom: 15px; }
 .flow-actions { display: flex; align-items: end; flex-wrap: wrap; justify-content: end; gap: 7px; }
@@ -491,3 +492,12 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .apply-workflow-option small { color: #7d8881; font-size: 10px; }
 .apply-workflow-summary .apply-workflow-effect { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid #dfe8e5; color: #17677a; }
 .flow-group-label { position: absolute; top: 10px; left: 10px; z-index: 5; padding: 6px 11px; border: 1px solid #b9d1d1; border-radius: 6px; color: #17677a; background: #e8f2f4; font-size: 11px; font-weight: 600; pointer-events: none; }
+
+/* Melhoria de produto: mesmo cadastro do projeto, sem fases nem backlog e com produto */
+#project-dialog [data-improvement-only] { display: none; }
+#project-dialog.is-improvement [data-improvement-only] { display: grid; }
+#project-dialog.is-improvement [data-project-only],
+#project-dialog.is-improvement .deliverable-phase-select,
+#project-dialog.is-improvement #new-project-deliverable-phase { display: none; }
+.product-picker { display: flex; gap: 8px; align-items: center; }
+.product-picker select { flex: 1; min-width: 0; }

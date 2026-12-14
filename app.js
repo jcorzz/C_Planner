@@ -13,8 +13,11 @@ const GRAPH_EDGES_KEY = "planner.team.graph-edges.v1";
 const GRAPH_POSITIONS_KEY = "planner.team.graph-positions.v1";
 const NOTIFICATION_SETTINGS_KEY = "planner.team.notification-settings.v1";
 const WORKFLOWS_KEY = "planner.team.workflows.v1";
+const PRODUCTS_KEY = "planner.team.products.v1";
 const NOTIFICATION_MAX_DAYS = 30;
 const BACKLOG_PHASE = "Backlog";
+// Melhoria de produto não tem fases: os entregáveis ficam numa etapa única do plano.
+const IMPROVEMENT_PHASE = "Plano de ação";
 const statuses = ["Não iniciada", "Em andamento", "Bloqueada", "Concluída", "Cancelada"];
 const priorities = ["Baixa", "Normal", "Alta", "Crítica"];
 let tasks = loadJson(STORAGE_KEY, []);
@@ -26,18 +29,20 @@ let teams = loadJson(TEAMS_KEY, []);
 let graphEdges = loadJson(GRAPH_EDGES_KEY, []);
 let graphPositions = loadStoredValue(GRAPH_POSITIONS_KEY, {});
 let workflows = loadJson(WORKFLOWS_KEY, []);
+let products = loadJson(PRODUCTS_KEY, []);
 let notificationSettings = normalizeNotificationSettings(loadStoredValue(NOTIFICATION_SETTINGS_KEY, null));
 let currentView = "team";
 let viewBeforeChangelog = "team";
 let peopleTab = "people";
+let improvementsTab = "improvements";
 const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
 const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
 // Tipos de trabalho (Projeto Fênix). Atividades antigas, sem tipo gravado, são de projeto.
-const WORK_TYPES = { project: "Projeto", support: "Sustentação interna", unplanned: "Não planejada" };
-const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", workType: "Tipo de trabalho", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
-const FILTER_FIELDS = ["project", "phase", "workType", "person", "priority", "team", "due"];
+const WORK_TYPES = { project: "Projeto", improvement: "Melhoria de produto", support: "Sustentação interna", unplanned: "Não planejada" };
+const FIELD_FILTER_LABELS = { project: "Projeto / melhoria", product: "Produto", phase: "Fase", workType: "Tipo de trabalho", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
+const FILTER_FIELDS = ["project", "product", "phase", "workType", "person", "priority", "team", "due"];
 // Filtros que aceitam vários valores ao mesmo tempo.
 const MULTI_FILTER_FIELDS = ["person", "priority", "workType"];
 const NO_PERSON_FILTER = "__none__";
@@ -45,7 +50,7 @@ const DUE_PRESETS = { next15: "Próximos 15 dias", thisMonth: "Este mês", nextM
 const SORTABLE_COLUMNS = ["name", "project", "end", "status", "priority", "effort"];
 // Filtros da tabela, restaurados da sessão anterior. Valores que não existem mais são descartados em sanitizeTableFilters.
 const savedTableFilters = loadStoredValue(TABLE_FILTERS_KEY, null) || {};
-const tableFilters = Object.fromEntries(["project", "phase", "team"].map((key) => [key, typeof savedTableFilters[key] === "string" ? savedTableFilters[key] : ""]));
+const tableFilters = Object.fromEntries(["project", "product", "phase", "team"].map((key) => [key, typeof savedTableFilters[key] === "string" ? savedTableFilters[key] : ""]));
 const stringList = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 // Responsável e prioridade aceitam vários valores. "person"/"until" são do formato salvo antigo (um valor só / prazo até).
 const multiFilters = {
@@ -66,6 +71,10 @@ let quickFilter = Object.hasOwn(QUICK_FILTERS, savedTableFilters.quick || "") ? 
 let tableSort = SORTABLE_COLUMNS.includes(savedTableFilters.sort?.key) && ["asc", "desc"].includes(savedTableFilters.sort?.dir) ? { key: savedTableFilters.sort.key, dir: savedTableFilters.sort.dir } : null;
 let filterPopover = null;
 let projectListFilter = "Ativo";
+let improvementListFilter = "Ativo";
+let improvementProductFilter = "";
+// Tipo do plano aberto no cadastro: "project" ou "improvement" (mesmo cadastro, versão mais leve)
+let projectDialogKind = "project";
 let flowchart;
 let selectedFlowProjectId = "";
 let pendingFlowCreation = null;
@@ -128,6 +137,7 @@ function saveAll() {
   localStorage.setItem(GRAPH_POSITIONS_KEY, JSON.stringify(graphPositions));
   localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
   localStorage.setItem(WORKFLOWS_KEY, JSON.stringify(workflows));
+  localStorage.setItem(PRODUCTS_KEY, JSON.stringify(products));
 }
 
 function deriveProjectsFromTasks(sourceTasks = tasks) {
@@ -453,9 +463,31 @@ function taskWorkType(task) {
   return Object.hasOwn(WORK_TYPES, task?.workType || "") ? task.workType : "project";
 }
 
-// Só as atividades de projeto são planejadas no fluxograma.
 function isProjectWork(task) {
   return taskWorkType(task) === "project";
+}
+
+// Projeto e melhoria de produto são planos com fluxograma; sustentação e não planejada ficam fora dele.
+function isPlannedWork(task) {
+  return ["project", "improvement"].includes(taskWorkType(task));
+}
+
+function planKind(project) {
+  return project?.kind === "improvement" ? "improvement" : "project";
+}
+
+function isImprovement(project) {
+  return planKind(project) === "improvement";
+}
+
+function productName(productId) {
+  return products.find((item) => item.id === productId)?.name || "";
+}
+
+// Produtos das melhorias a que a atividade pertence ou está relacionada.
+function taskProductIds(task) {
+  const plans = [projects.find((item) => item.name === task.project), ...(task.projectLinks || []).map((id) => projects.find((item) => item.id === id))];
+  return plans.filter((plan) => isImprovement(plan) && plan.productId).map((plan) => plan.productId);
 }
 
 // Só a não planejada ganha marca ao lado do nome; o tipo por extenso fica na coluna Projeto / Entregável.
@@ -557,7 +589,7 @@ function matchesQuickFilter(task, filter) {
 // e ignoram status e filtro rápido, para que clicar num indicador não zere os demais.
 function baseFilteredTasks() {
   const query = normalizeSearchText(document.querySelector("#search-input").value.trim());
-  const { project, phase, team } = tableFilters;
+  const { project, product, phase, team } = tableFilters;
   const visibleProjectIds = tableProjectIds();
   const selectedProject = projects.find((item) => item.name === project);
   const range = dueRange();
@@ -571,6 +603,7 @@ function baseFilteredTasks() {
       if (!text.includes(query)) return false;
     }
     if (project && task.project !== project && !(selectedProject && linkedProjectIds.includes(selectedProject.id))) return false;
+    if (product && !taskProductIds(task).includes(product)) return false;
     if (phase && !getTaskPhaseEntries(task).some((entry) => entry.projectId === selectedProject?.id && entry.phase === phase)) return false;
     if (multiFilters.person.length && !matchesPersonFilter(task)) return false;
     if (multiFilters.priority.length && !multiFilters.priority.includes(task.priority || "Normal")) return false;
@@ -733,7 +766,7 @@ function sumEffort(list) {
 function isTaskInProjects(task, projectIds) {
   const taskProject = projects.find((item) => item.name === task.project);
   const projectVisible = (taskProject && projectIds.has(taskProject.id)) || (task.projectLinks || []).some((id) => projectIds.has(id));
-  return isProjectWork(task) || taskProject ? Boolean(projectVisible) : true;
+  return isPlannedWork(task) || taskProject ? Boolean(projectVisible) : true;
 }
 
 // Uma entrada por (atividade, grupo). A mesma atividade pode cair em mais de um grupo.
@@ -813,7 +846,10 @@ function renderGroupNote(entries) {
 function groupHeadingTitle(kind, label) {
   if (kind === "team") return `Time: ${label}`;
   if (kind === "phase") return `Fase: ${label}`;
-  if (kind === "project") return `Projeto: ${label}`;
+  if (kind === "project") {
+    const plan = projects.find((project) => project.name === label);
+    return plan ? `${isImprovement(plan) ? "Melhoria" : "Projeto"}: ${label}` : "Sem projeto ou melhoria";
+  }
   if (kind === "status") return `Status: ${label}`;
   if (kind === "workType") return `Tipo: ${label}`;
   return label;
@@ -855,7 +891,7 @@ function renderMetrics() {
   const week = base.filter(dueThisWeek).length;
   const completed = base.filter((task) => task.status === "Concluída").length;
   const items = [
-    { icon: "▦", value: projectIds.size, label: "Projetos no recorte" },
+    { icon: "▦", value: projectIds.size, label: "Projetos e melhorias no recorte" },
     { icon: "↗", value: inProgress, label: "Em andamento", action: "status:Em andamento", selected: isOnlyStatusVisible("Em andamento") },
     { icon: "!", value: late, label: "Atrasadas", tone: late ? "red" : "", action: "quick:late", selected: quickFilter === "late" },
     { icon: "◷", value: week, label: "Vencem esta semana", tone: week ? "amber" : "", action: "quick:week", selected: quickFilter === "week" },
@@ -871,7 +907,8 @@ function renderMetrics() {
 }
 
 function filterFieldOptions(field) {
-  if (field === "project") return projects.filter((project) => includeClosedProjects || project.status !== "Encerrado").sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((project) => ({ value: project.name, label: project.status === "Encerrado" ? `${project.name} (encerrado)` : project.name }));
+  if (field === "project") return projects.filter((project) => includeClosedProjects || project.status !== "Encerrado").sort((a, b) => planKind(a).localeCompare(planKind(b)) || a.name.localeCompare(b.name, "pt-BR")).map((project) => ({ value: project.name, label: `${project.name}${isImprovement(project) ? " · melhoria" : ""}${project.status === "Encerrado" ? " (encerrado)" : ""}` }));
+  if (field === "product") return sortRegistry(products).map((product) => ({ value: product.id, label: isRegistryActive(product) ? product.name : `${product.name} (inativo)` }));
   if (field === "phase") return (projects.find((project) => project.name === tableFilters.project)?.phases || []).map((phase) => ({ value: phase, label: phase }));
   if (field === "person") return [{ value: NO_PERSON_FILTER, label: "Sem responsável" }, ...people.map((person) => person.name).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => ({ value: name, label: name }))];
   if (field === "priority") return priorities.map((priority) => ({ value: priority, label: priority }));
@@ -882,7 +919,7 @@ function filterFieldOptions(field) {
 
 // Descarta filtros que apontam para projetos, fases, pessoas ou times que não existem mais.
 function sanitizeTableFilters() {
-  ["project", "phase", "team"].forEach((field) => {
+  ["project", "product", "phase", "team"].forEach((field) => {
     if (tableFilters[field] && !filterFieldOptions(field).some((option) => option.value === tableFilters[field])) tableFilters[field] = "";
   });
   MULTI_FILTER_FIELDS.forEach((field) => {
@@ -937,7 +974,8 @@ function filterValueLabel(field) {
 }
 
 function availableFilterFields() {
-  return FILTER_FIELDS.filter((field) => !isFilterFieldActive(field) && (field !== "phase" || tableFilters.project));
+  const selectedPlan = projects.find((project) => project.name === tableFilters.project);
+  return FILTER_FIELDS.filter((field) => !isFilterFieldActive(field) && (field !== "phase" || (selectedPlan && !isImprovement(selectedPlan))) && (field !== "product" || products.length));
 }
 
 function renderFilterBar() {
@@ -1072,7 +1110,7 @@ function renderTable() {
     const deliverableLabels = taskDeliverableNames(task).map(escapeHtml).join(", ");
     const linkedProjects = (task.projectLinks || []).map((id) => projects.find((project) => project.id === id)?.name).filter(Boolean);
     const projectLabel = [task.project, ...linkedProjects].filter(Boolean).join(", ");
-    const projectWork = isProjectWork(task);
+    const projectWork = isPlannedWork(task);
     const people = groupByMode === "person" && groupType === "person" ? [label] : task.executionType === "external" ? [] : task.people || [];
     const taskTeams = getTaskTeamNames(task);
     const taskPhases = [...new Set(getTaskPhaseEntries(task).map((entry) => entry.phase))];
@@ -1082,7 +1120,7 @@ function renderTable() {
     row.innerHTML = `
       <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
       <td>${projectWork
-        ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
+        ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || (taskWorkType(task) === "improvement" ? "Melhoria de produto" : "Sem entregável")}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
         : projectLabel
           ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`
           : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
@@ -1167,21 +1205,22 @@ async function deleteProject(projectId) {
   if (!project) return;
   const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === projectId).map((item) => item.id));
   const associatedTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(projectId));
-  const tasksToDelete = associatedTasks.filter((task) => isProjectWork(task) && task.project === project.name
+  const tasksToDelete = associatedTasks.filter((task) => isPlannedWork(task) && task.project === project.name
     && !(task.projectLinks || []).some((id) => id !== projectId && projects.some((item) => item.id === id)));
   const taskIdsToTransfer = new Set(associatedTasks.filter((task) => !tasksToDelete.includes(task)).map((task) => task.id));
-  const unplannedToKeep = associatedTasks.filter((task) => !isProjectWork(task)).length;
+  const unplannedToKeep = associatedTasks.filter((task) => !isPlannedWork(task)).length;
+  const noun = isImprovement(project) ? "a melhoria" : "o projeto";
   const tasksToTransfer = associatedTasks.length - tasksToDelete.length - unplannedToKeep;
-  const confirmed = await askConfirm("Excluir projeto", `Excluir o projeto “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}${unplannedToKeep ? `; ${unplannedToKeep} ${unplannedToKeep === 1 ? "atividade não planejada relacionada será mantida" : "atividades não planejadas relacionadas serão mantidas"}, sem projeto` : ""}. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" });
+  const confirmed = await askConfirm(isImprovement(project) ? "Excluir melhoria" : "Excluir projeto", `Excluir ${noun} “${project.name}”? ${projectDeliverableIds.size} entregáveis serão removidos; ${tasksToDelete.length} atividades exclusivas serão excluídas${tasksToTransfer ? ` e ${tasksToTransfer} atividades compartilhadas serão mantidas nos projetos restantes` : ""}${unplannedToKeep ? `; ${unplannedToKeep} ${unplannedToKeep === 1 ? "atividade não planejada relacionada será mantida" : "atividades não planejadas relacionadas serão mantidas"}, sem relação` : ""}. Esta ação não pode ser desfeita.`, { confirmLabel: "Excluir", cancelLabel: "Cancelar" });
   if (!confirmed) return;
 
   const deletedTaskIds = new Set(tasksToDelete.map((task) => task.id));
   tasks = tasks.filter((task) => !deletedTaskIds.has(task.id)).map((task) => {
     const remainingProjectLinks = [...new Set((task.projectLinks || []).filter((id) => id !== projectId && projects.some((item) => item.id === id)))];
     const remainingDeliverableIds = getTaskDeliverableIds(task).filter((id) => !projectDeliverableIds.has(id));
-    let primaryProject = !isProjectWork(task) && task.project === project.name ? "" : task.project;
+    let primaryProject = !isPlannedWork(task) && task.project === project.name ? "" : task.project;
     let nextProjectLinks = remainingProjectLinks;
-    if (isProjectWork(task) && task.project === project.name && remainingProjectLinks.length) {
+    if (isPlannedWork(task) && task.project === project.name && remainingProjectLinks.length) {
       const newPrimary = projects.find((item) => item.id === remainingProjectLinks[0]);
       if (newPrimary) {
         primaryProject = newPrimary.name;
@@ -1216,8 +1255,8 @@ async function deleteProject(projectId) {
   renderMetrics();
   renderTable();
   if (currentView === "flowchart") renderFlowchart();
-  else renderSecondary("projects");
-  showToast(`Projeto excluído. ${tasksToTransfer ? `${tasksToTransfer} atividades compartilhadas foram mantidas.` : ""}`);
+  else renderSecondary(currentView);
+  showToast(`${isImprovement(project) ? "Melhoria excluída" : "Projeto excluído"}. ${tasksToTransfer ? `${tasksToTransfer} atividades compartilhadas foram mantidas.` : ""}`);
 }
 
 async function deleteDeliverable(deliverableId) {
@@ -1233,39 +1272,10 @@ async function deleteDeliverable(deliverableId) {
 function renderSecondary(view) {
   const target = document.querySelector(`#${view}-view`);
   if (view === "projects") {
-    const filteredProjects = projects.filter((project) => projectListFilter === "Todos" || project.status === projectListFilter);
-    const sortedProjects = [...filteredProjects].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-    target.innerHTML = `<div class="secondary-heading"><div class="secondary-heading-actions"><select class="project-status-filter" id="project-list-filter" aria-label="Filtrar situação dos projetos"><option ${projectListFilter === "Ativo" ? "selected" : ""}>Ativo</option><option ${projectListFilter === "Encerrado" ? "selected" : ""}>Encerrado</option><option ${projectListFilter === "Todos" ? "selected" : ""}>Todos</option></select>${shareMenuHtml()}<button class="button button-primary" id="new-project-button"><span class="button-symbol">＋</span> Novo projeto</button></div></div><div class="secondary-list">${sortedProjects.length ? sortedProjects.map((project) => { const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id)); const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === project.id).length; return `<div class="secondary-row project-row" data-edit-project="${escapeHtml(project.id)}" tabindex="0"><div><strong>${escapeHtml(project.name)}</strong><span class="status-pill ${project.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(project.status)}</span><small>${projectTasks.length} atividades · ${deliverableCount} entregáveis${project.requester ? ` · Solicitante: ${escapeHtml(project.requester)}` : ""}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-export-project="${escapeHtml(project.id)}">Exportar PDF</button><details class="phase-menu"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" data-open-flow="${escapeHtml(project.id)}">Fluxograma</button><button type="button" data-edit-project="${escapeHtml(project.id)}">Editar</button><button type="button" class="danger delete-project-button" data-delete-project="${escapeHtml(project.id)}">Excluir</button></div></details></div></div>`; }).join("") : `<div class="secondary-empty">Nenhum projeto ${projectListFilter === "Todos" ? "cadastrado" : projectListFilter.toLocaleLowerCase("pt-BR")}.</div>`}</div>`;
-    target.querySelector("#project-list-filter").addEventListener("change", (event) => {
-      projectListFilter = event.target.value;
-      renderSecondary("projects");
-    });
-    target.querySelector("#new-project-button").addEventListener("click", () => openProjectDialog());
-    bindShareMenu(target, () => "projects");
-    target.querySelectorAll("[data-open-flow]").forEach((button) => button.addEventListener("click", () => {
-      selectedFlowProjectId = button.dataset.openFlow;
-      setView("flowchart");
-    }));
-    target.querySelectorAll("[data-edit-project]").forEach((element) => {
-      element.addEventListener("click", (event) => {
-        if (element.classList.contains("project-row") && event.target.closest(".secondary-row-actions")) return;
-        openProjectDialog(element.dataset.editProject);
-      });
-      if (element.classList.contains("project-row")) element.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === element) openProjectDialog(element.dataset.editProject); });
-    });
-    target.querySelectorAll(".phase-menu").forEach((menu) => {
-      menu.addEventListener("toggle", () => {
-        if (!menu.open) return;
-        target.querySelectorAll(".phase-menu[open]").forEach((other) => { if (other !== menu) other.removeAttribute("open"); });
-        const rect = menu.querySelector("summary").getBoundingClientRect();
-        const list = menu.querySelector(".phase-menu-list");
-        list.style.top = `${rect.bottom + 2}px`;
-        list.style.left = `${Math.max(8, rect.right - list.offsetWidth)}px`;
-      });
-      menu.addEventListener("click", (event) => { if (event.target.closest(".phase-menu-list")) setTimeout(() => menu.removeAttribute("open"), 0); });
-    });
-    target.querySelectorAll("[data-export-project]").forEach((button) => button.addEventListener("click", () => exportProjectPdf(button.dataset.exportProject)));
-    target.querySelectorAll("[data-delete-project]").forEach((button) => button.addEventListener("click", () => deleteProject(button.dataset.deleteProject)));
+    renderPlanList(target, "project");
+  } else if (view === "improvements") {
+    if (improvementsTab === "products") renderProductList(target);
+    else renderPlanList(target, "improvement");
   } else if (view === "people") {
     renderPeopleView(target);
   } else if (view === "notifications") {
@@ -1284,6 +1294,148 @@ function renderSecondary(view) {
       else showToast("A busca de atualizações só funciona no aplicativo instalado.");
     });
   }
+}
+
+function improvementTabsHtml() {
+  const tab = (key, label, count) => `<button class="project-tab${improvementsTab === key ? " active" : ""}" type="button" role="tab" data-improvements-tab="${key}" aria-selected="${improvementsTab === key}">${label} <span class="people-tab-count">${count}</span></button>`;
+  return `<div class="project-tabs people-tabs" role="tablist" aria-label="Melhorias e produtos">${tab("improvements", "Melhorias", projects.filter(isImprovement).length)}${tab("products", "Produtos", products.length)}</div>`;
+}
+
+function bindImprovementTabs(target) {
+  target.querySelectorAll("[data-improvements-tab]").forEach((button) => button.addEventListener("click", () => {
+    improvementsTab = button.dataset.improvementsTab;
+    renderSecondary("improvements");
+  }));
+}
+
+// Lista de projetos (tela Projetos) ou de melhorias de produto (tela Melhorias): mesmas ações, cadastro mais leve na melhoria.
+function renderPlanList(target, kind) {
+  const improvement = kind === "improvement";
+  const view = improvement ? "improvements" : "projects";
+  const statusFilter = improvement ? improvementListFilter : projectListFilter;
+  if (improvement && improvementProductFilter && !products.some((product) => product.id === improvementProductFilter)) improvementProductFilter = "";
+  const filtered = projects.filter((project) => planKind(project) === kind
+    && (statusFilter === "Todos" || project.status === statusFilter)
+    && (!improvement || !improvementProductFilter || project.productId === improvementProductFilter));
+  const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const statusSelect = `<select class="project-status-filter" id="project-list-filter" aria-label="Filtrar situação"><option ${statusFilter === "Ativo" ? "selected" : ""}>Ativo</option><option ${statusFilter === "Encerrado" ? "selected" : ""}>Encerrado</option><option ${statusFilter === "Todos" ? "selected" : ""}>Todos</option></select>`;
+  const productSelect = improvement ? `<select class="project-status-filter" id="improvement-product-filter" aria-label="Filtrar por produto"><option value="">Todos os produtos</option>${sortRegistry(products).map((product) => `<option value="${escapeHtml(product.id)}" ${product.id === improvementProductFilter ? "selected" : ""}>${escapeHtml(product.name)}${isRegistryActive(product) ? "" : " (inativo)"}</option>`).join("")}</select>` : "";
+  const row = (project) => {
+    const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id));
+    const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === project.id).length;
+    const product = improvement ? `Produto: ${escapeHtml(productName(project.productId) || "não informado")} · ` : "";
+    return `<div class="secondary-row project-row" data-edit-project="${escapeHtml(project.id)}" tabindex="0"><div><strong>${escapeHtml(project.name)}</strong><span class="status-pill ${project.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(project.status)}</span><small>${product}${projectTasks.length} atividades · ${deliverableCount} entregáveis${project.requester ? ` · Solicitante: ${escapeHtml(project.requester)}` : ""}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-export-project="${escapeHtml(project.id)}">Exportar PDF</button><details class="phase-menu"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="phase-menu-list"><button type="button" data-open-flow="${escapeHtml(project.id)}">Fluxograma</button><button type="button" data-edit-project="${escapeHtml(project.id)}">Editar</button><button type="button" class="danger delete-project-button" data-delete-project="${escapeHtml(project.id)}">Excluir</button></div></details></div></div>`;
+  };
+  const empty = statusFilter === "Todos" ? (improvement ? "Nenhuma melhoria cadastrada." : "Nenhum projeto cadastrado.")
+    : improvement ? `Nenhuma melhoria ${statusFilter === "Ativo" ? "ativa" : "encerrada"}${improvementProductFilter ? " deste produto" : ""}.` : `Nenhum projeto ${statusFilter.toLocaleLowerCase("pt-BR")}.`;
+  target.innerHTML = `${improvement ? improvementTabsHtml() : ""}<div class="secondary-heading${improvement ? " people-heading" : ""}">${improvement ? '<p class="section-description">Demandas de melhoria de produto: planos menores, com plano de ação no fluxograma.</p>' : ""}<div class="secondary-heading-actions">${productSelect}${statusSelect}${shareMenuHtml()}<button class="button button-primary" id="new-project-button"><span class="button-symbol">＋</span> ${improvement ? "Nova melhoria" : "Novo projeto"}</button></div></div><div class="secondary-list">${sorted.length ? sorted.map(row).join("") : `<div class="secondary-empty">${empty}</div>`}</div>`;
+  if (improvement) bindImprovementTabs(target);
+  target.querySelector("#project-list-filter").addEventListener("change", (event) => {
+    if (improvement) improvementListFilter = event.target.value;
+    else projectListFilter = event.target.value;
+    renderSecondary(view);
+  });
+  target.querySelector("#improvement-product-filter")?.addEventListener("change", (event) => {
+    improvementProductFilter = event.target.value;
+    renderSecondary(view);
+  });
+  target.querySelector("#new-project-button").addEventListener("click", () => openProjectDialog("", kind));
+  bindShareMenu(target, () => view === "improvements" ? "improvements" : "projects");
+  target.querySelectorAll("[data-open-flow]").forEach((button) => button.addEventListener("click", () => {
+    selectedFlowProjectId = button.dataset.openFlow;
+    setView("flowchart");
+  }));
+  target.querySelectorAll("[data-edit-project]").forEach((element) => {
+    element.addEventListener("click", (event) => {
+      if (element.classList.contains("project-row") && event.target.closest(".secondary-row-actions")) return;
+      openProjectDialog(element.dataset.editProject);
+    });
+    if (element.classList.contains("project-row")) element.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === element) openProjectDialog(element.dataset.editProject); });
+  });
+  target.querySelectorAll(".phase-menu").forEach((menu) => {
+    menu.addEventListener("toggle", () => {
+      if (!menu.open) return;
+      target.querySelectorAll(".phase-menu[open]").forEach((other) => { if (other !== menu) other.removeAttribute("open"); });
+      const rect = menu.querySelector("summary").getBoundingClientRect();
+      const list = menu.querySelector(".phase-menu-list");
+      list.style.top = `${rect.bottom + 2}px`;
+      list.style.left = `${Math.max(8, rect.right - list.offsetWidth)}px`;
+    });
+    menu.addEventListener("click", (event) => { if (event.target.closest(".phase-menu-list")) setTimeout(() => menu.removeAttribute("open"), 0); });
+  });
+  target.querySelectorAll("[data-export-project]").forEach((button) => button.addEventListener("click", () => exportProjectPdf(button.dataset.exportProject)));
+  target.querySelectorAll("[data-delete-project]").forEach((button) => button.addEventListener("click", () => deleteProject(button.dataset.deleteProject)));
+}
+
+// ===== Produtos: cadastro usado pelas melhorias =====
+function productImprovements(product) {
+  return projects.filter((project) => isImprovement(project) && project.productId === product.id);
+}
+
+function renderProductList(target) {
+  const rows = sortRegistry(products).map((product) => {
+    const used = productImprovements(product);
+    const open = used.filter((project) => project.status !== "Encerrado").length;
+    const active = isRegistryActive(product);
+    const id = escapeHtml(product.id);
+    const toggle = active
+      ? (used.length ? `<button class="button button-secondary action-button" data-product-toggle="${id}" title="Usado em melhorias; inative para deixar de oferecer em novas melhorias">Inativar</button>` : "")
+      : `<button class="button button-secondary action-button" data-product-toggle="${id}">Reativar</button>`;
+    const remove = used.length ? "" : `<button class="button button-secondary action-button team-delete-button" data-product-remove="${id}">Remover</button>`;
+    return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(product.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}</strong><small>${used.length} ${used.length === 1 ? "melhoria" : "melhorias"} · ${open} ${open === 1 ? "ativa" : "ativas"}</small></div><div class="secondary-row-actions"><button class="button button-secondary action-button" data-product-edit="${id}">Editar</button>${toggle}${remove}</div></div>`;
+  }).join("");
+  target.innerHTML = `${improvementTabsHtml()}<div class="secondary-heading people-heading"><p class="section-description">Produtos que recebem melhorias. Cada melhoria é de um produto.</p><div class="secondary-heading-actions">${shareMenuHtml()}<button class="button button-primary" id="new-product-button"><span class="button-symbol">＋</span> Novo produto</button></div></div><div class="secondary-list">${rows || '<div class="secondary-empty">Nenhum produto cadastrado.</div>'}</div>`;
+  bindImprovementTabs(target);
+  bindShareMenu(target, () => "products");
+  target.querySelector("#new-product-button").addEventListener("click", () => editProduct());
+  target.querySelectorAll("[data-product-edit]").forEach((button) => button.addEventListener("click", () => editProduct(button.dataset.productEdit)));
+  target.querySelectorAll("[data-product-toggle]").forEach((button) => button.addEventListener("click", () => toggleProduct(button.dataset.productToggle)));
+  target.querySelectorAll("[data-product-remove]").forEach((button) => button.addEventListener("click", () => removeProduct(button.dataset.productRemove)));
+}
+
+// Cria ou renomeia um produto; devolve o produto salvo (ou nada, se cancelado).
+async function editProduct(id = "") {
+  const product = products.find((item) => item.id === id);
+  const value = await askText(product ? "Editar produto" : "Novo produto", "Nome do produto", product?.name || "", { required: true });
+  const name = (value || "").trim();
+  if (!name) return null;
+  if (products.some((item) => item.id !== id && sameRegistryName(item.name, name))) {
+    showToast("Já existe um produto com esse nome.");
+    return null;
+  }
+  const saved = { ...(product || { id: crypto.randomUUID(), active: true }), name };
+  products = product ? products.map((item) => item.id === id ? saved : item) : [...products, saved];
+  saveAll();
+  renderTable();
+  if (currentView === "improvements") renderSecondary("improvements");
+  showToast(product ? "Produto atualizado." : "Produto cadastrado.");
+  return saved;
+}
+
+async function toggleProduct(id) {
+  const product = products.find((item) => item.id === id);
+  if (!product) return;
+  const activate = !isRegistryActive(product);
+  if (!activate && !await askConfirm("Inativar produto", `Inativar o produto “${product.name}”? Ele deixa de aparecer em novas melhorias, mas continua nas melhorias atuais.`, { confirmLabel: "Inativar", cancelLabel: "Cancelar" })) return;
+  products = products.map((item) => item.id === id ? { ...item, active: activate } : item);
+  saveAll();
+  renderSecondary("improvements");
+  showToast(activate ? "Produto reativado." : "Produto inativado.");
+}
+
+async function removeProduct(id) {
+  const product = products.find((item) => item.id === id);
+  if (!product) return;
+  if (productImprovements(product).length) {
+    showToast("Esse produto é usado em melhorias. Inative-o em vez de remover.");
+    return;
+  }
+  if (!await askConfirm("Remover produto", `Remover o produto “${product.name}” do cadastro?`, { confirmLabel: "Remover", cancelLabel: "Cancelar" })) return;
+  products = products.filter((item) => item.id !== id);
+  saveAll();
+  renderTable();
+  renderSecondary("improvements");
+  showToast("Produto removido.");
 }
 
 function renderNotificationSettings(target) {
@@ -1509,13 +1661,17 @@ function addPositionFrom(sourcePosition, direction, sourceId = "", occupiedPosit
 
 function renderFlowchart() {
   const projectSelect = document.querySelector("#flow-project-select");
-  const visibleProjects = [...projects].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-  projectSelect.innerHTML = `<option value="">Selecione um projeto</option>${visibleProjects.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${project.status === "Encerrado" ? " · Encerrado" : ""}</option>`).join("")}`;
+  const visibleProjects = [...projects].sort((a, b) => planKind(a).localeCompare(planKind(b)) || a.name.localeCompare(b.name, "pt-BR"));
+  const planOption = (project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${project.status === "Encerrado" ? " · Encerrado" : ""}</option>`;
+  projectSelect.innerHTML = `<option value="">Selecione um projeto ou melhoria</option>${[["Projetos", "project"], ["Melhorias", "improvement"]].map(([label, kind]) => {
+    const items = visibleProjects.filter((project) => planKind(project) === kind);
+    return items.length ? `<optgroup label="${label}">${items.map(planOption).join("")}</optgroup>` : "";
+  }).join("")}`;
   if (!visibleProjects.some((project) => project.id === selectedFlowProjectId)) selectedFlowProjectId = "";
   projectSelect.value = selectedFlowProjectId;
   const project = projects.find((item) => item.id === selectedFlowProjectId);
   const projectDeliverables = project ? deliverables.filter((deliverable) => deliverable.projectId === project.id && !deliverable.hiddenFromFlowchart && deliverable.phase !== BACKLOG_PHASE) : [];
-  const projectTasks = project ? tasks.filter((task) => isProjectWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id))) : [];
+  const projectTasks = project ? tasks.filter((task) => isPlannedWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id))) : [];
   const projectPhases = project ? [...new Set([...(project.phases || []), ...projectDeliverables.map((item) => item.phase).filter(Boolean)])].filter((phase) => phase !== BACKLOG_PHASE) : [];
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
   const taskDeliverablePaths = new Map(projectTasks.map((task) => [task.id, new Set(getTaskDeliverableIds(task).filter((id) => projectDeliverableIds.has(id)))]));
@@ -1537,7 +1693,7 @@ function renderFlowchart() {
     if (!changed) break;
   }
   const nodes = [
-    ...(project ? [{ id: `project:${project.id}`, type: "project", record: project }] : []),
+    ...(project ? [{ id: `project:${project.id}`, type: "project", record: isImprovement(project) ? { ...project, cardMeta: `MELHORIA${productName(project.productId) ? ` · ${productName(project.productId).toLocaleUpperCase("pt-BR")}` : ""}` } : project }] : []),
     ...projectPhases.map((phase, index) => ({ id: `phase:${project.id}:${index}`, type: "phase", record: { id: `${project.id}:${index}`, projectId: project.id, name: phase,     phaseIndex: index, completedAt: project.completedPhases?.[phase] || "", status: phase === BACKLOG_PHASE ? "" : getPhaseStatus(project, phase) } })),
         ...projectDeliverables.map((deliverable) => ({ id: `deliverable:${deliverable.id}`, type: "deliverable", record: { ...deliverable, completed: isDeliverableCompleted(deliverable), completedAt: deliverable.completedAt || project.completedPhases?.[deliverable.phase] || "", phaseIndex: Math.max(0, projectPhases.indexOf(deliverable.phase || BACKLOG_PHASE)) } })),
     ...projectTasks.flatMap((task) => {
@@ -1597,10 +1753,10 @@ function renderFlowchart() {
   const projectList = document.querySelector("#flow-project-list");
   projectList.classList.toggle("hidden", !showProjectList);
   if (showProjectList) {
-    projectList.innerHTML = `<h2>Escolha um projeto</h2><div class="flow-project-cards">${visibleProjects.map((item) => {
-      const taskCount = tasks.filter((task) => isProjectWork(task) && (task.project === item.name || (task.projectLinks || []).includes(item.id))).length;
+    projectList.innerHTML = `<h2>Escolha um projeto ou melhoria</h2><div class="flow-project-cards">${visibleProjects.map((item) => {
+      const taskCount = tasks.filter((task) => isPlannedWork(task) && (task.project === item.name || (task.projectLinks || []).includes(item.id))).length;
       const deliverableCount = deliverables.filter((deliverable) => deliverable.projectId === item.id).length;
-      return `<button type="button" class="flow-project-card" data-flow-project="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${taskCount} atividades · ${deliverableCount} entregáveis</small><span class="status-pill ${item.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(item.status)}</span></button>`;
+      return `<button type="button" class="flow-project-card" data-flow-project="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${isImprovement(item) ? `Melhoria${productName(item.productId) ? ` · ${escapeHtml(productName(item.productId))}` : ""} · ` : ""}${taskCount} atividades · ${deliverableCount} entregáveis</small><span class="status-pill ${item.status === "Encerrado" ? "status-cancelled" : "status-in-progress"}">${escapeHtml(item.status)}</span></button>`;
     }).join("")}</div>`;
     projectList.querySelectorAll("[data-flow-project]").forEach((button) => button.addEventListener("click", () => {
       selectedFlowProjectId = button.dataset.flowProject;
@@ -1684,7 +1840,7 @@ function chooseNewDeliverable() {
 function openShareDialog() {
   const project = projects.find((item) => item.id === selectedFlowProjectId);
   const projectDeliverables = deliverables.filter((item) => item.projectId === project?.id && !isDeliverableCompleted(item) && !isDeliverableFrozen(item));
-  const availableTasks = tasks.filter((task) => isProjectWork(task) && !projectDeliverables.every((deliverable) => getTaskDeliverableIds(task).includes(deliverable.id)));
+  const availableTasks = tasks.filter((task) => isPlannedWork(task) && !projectDeliverables.every((deliverable) => getTaskDeliverableIds(task).includes(deliverable.id)));
   if (!projectDeliverables.length) return showToast("Crie primeiro um entregável neste projeto.");
   if (!availableTasks.length) return showToast("Não há atividades de outros projetos para compartilhar.");
   document.querySelector("#share-task-select").innerHTML = availableTasks.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.name)} · ${escapeHtml(task.project)}</option>`).join("");
@@ -2070,7 +2226,7 @@ function chooseApplyWorkflow(relation) {
   if (fromTask) {
     const projectDeliverableIds = new Set(deliverables.filter((item) => item.projectId === project.id).map((item) => item.id));
     const candidates = tasks
-      .filter((task) => `task:${task.id}` !== sourceId && isProjectWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id)))
+      .filter((task) => `task:${task.id}` !== sourceId && isPlannedWork(task) && (task.project === project.name || (task.projectLinks || []).includes(project.id)))
       .filter((task) => getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)))
       // Só atividades que não criariam ciclo: a escolhida não pode levar de volta à atividade de origem
       .filter((task) => !hasGraphPath(`task:${task.id}`, sourceId, graphEdges))
@@ -2280,7 +2436,7 @@ function setView(view) {
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.querySelectorAll(".page-section").forEach((section) => section.classList.add("hidden"));
   document.querySelector(`#${view}-view`).classList.remove("hidden");
-  const labels = { flowchart: "Fluxograma", team: "Tabela do time", projects: "Projetos", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog", workflows: "Workflows" };
+  const labels = { flowchart: "Fluxograma", team: "Tabela do time", projects: "Projetos", improvements: "Melhorias", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog", workflows: "Workflows" };
   document.querySelector("#breadcrumb-current").textContent = labels[view];
   if (view === "flowchart") {
     renderFlowchart();
@@ -2392,18 +2548,20 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#checklist-list").replaceChildren();
   document.querySelector("#checklist-new-date-chip").refreshDateChip?.();
   (task?.checklist || []).forEach(appendChecklistItem);
+  // Criada pelo fluxograma: tipo do plano (projeto ou melhoria). Nova pela tabela: não planejada.
+  // Atividade de projeto ou melhoria existente não muda de tipo (está no fluxograma).
+  const fromFlow = !task && Boolean(pendingFlowCreation || defaultProject);
+  const flowKind = planKind(projects.find((item) => item.name === defaultProject));
+  const workTypeSelect = document.querySelector("#task-work-type");
+  workTypeSelect.value = task ? taskWorkType(task) : fromFlow ? flowKind : "unplanned";
+  workTypeSelect.disabled = fromFlow || Boolean(task && isPlannedWork(task));
+  document.querySelector("#task-work-type-note").textContent = fromFlow
+    ? `Criada pelo fluxograma: atividade de ${flowKind === "improvement" ? "melhoria" : "projeto"}.`
+    : task && isPlannedWork(task) ? "Atividade do fluxograma: o tipo não pode ser alterado." : "";
   refreshTaskOptions(taskProjectName, initialDeliverableId);
   document.querySelector("#task-id").value = task?.id || "";
   document.querySelector("#dialog-title").textContent = task ? "Editar atividade" : "Nova atividade";
   document.querySelector("#task-name").value = task?.name || "";
-  document.querySelector("#task-project").value = task?.project || defaultProject || "";
-  document.querySelector("#task-deliverable").value = initialDeliverableId || "";
-  // Criada pelo fluxograma: sempre de projeto. Nova pela tabela: não planejada. Atividade de projeto existente não muda de tipo (está no fluxograma).
-  const fromFlow = !task && Boolean(pendingFlowCreation || defaultProject);
-  const workTypeSelect = document.querySelector("#task-work-type");
-  workTypeSelect.value = task ? taskWorkType(task) : fromFlow ? "project" : "unplanned";
-  workTypeSelect.disabled = fromFlow || (task && isProjectWork(task));
-  document.querySelector("#task-work-type-note").textContent = fromFlow ? "Criada pelo fluxograma: atividade de projeto." : task && isProjectWork(task) ? "Atividade do fluxograma do projeto: o tipo não pode ser alterado." : "";
   updateTaskWorkTypeFields();
   document.querySelector("#task-execution-type").value = task?.executionType || "internal";
   document.querySelector("#task-people").value = task?.executionType === "external" ? "" : (task?.people || []).join(", ");
@@ -2428,26 +2586,42 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
 }
 
 // Projeto: projeto obrigatório e entregável. Não planejada: projeto relacionado opcional. Sustentação: sem projeto.
+// Projeto: projeto obrigatório. Melhoria: melhoria obrigatória. Não planejada: projeto ou melhoria relacionado, opcional. Sustentação: sem plano.
 function updateTaskWorkTypeFields() {
   const type = document.querySelector("#task-work-type").value;
   const projectSelect = document.querySelector("#task-project");
+  const planned = type === "project" || type === "improvement";
   document.querySelector("#task-project-field").classList.toggle("hidden", type === "support");
-  document.querySelector("#task-deliverable-field").classList.toggle("hidden", type !== "project");
-  document.querySelector("#task-project-label").innerHTML = type === "project" ? "Projeto <b>*</b>" : "Projeto relacionado (opcional)";
-  projectSelect.required = taskDialogMode !== "workflow" && type === "project";
-  if (projectSelect.options[0]) projectSelect.options[0].textContent = type === "project" ? "Selecione um projeto" : "Nenhum";
+  document.querySelector("#task-deliverable-field").classList.toggle("hidden", !planned);
+  document.querySelector("#task-project-label").innerHTML = type === "project" ? "Projeto <b>*</b>" : type === "improvement" ? "Melhoria <b>*</b>" : "Relacionada a (opcional)";
+  projectSelect.required = taskDialogMode !== "workflow" && planned;
+  const selectedDeliverable = document.querySelector("#task-deliverable").value;
+  refreshTaskProjectOptions(projectSelect.value);
+  refreshDeliverableOptions(projectSelect.value, selectedDeliverable);
+}
+
+// Lista de planos conforme o tipo: só projetos, só melhorias, ou os dois em grupos (não planejada).
+function refreshTaskProjectOptions(selected = "") {
+  const type = document.querySelector("#task-work-type").value;
+  const projectSelect = document.querySelector("#task-project");
+  const available = (kind) => projects
+    .filter((project) => planKind(project) === kind && (project.status !== "Encerrado" || project.name === selected))
+    .sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  const option = (project) => `<option value="${escapeHtml(project.name)}">${escapeHtml(project.name)}${project.status === "Encerrado" ? " (encerrado)" : ""}</option>`;
+  const empty = type === "project" ? "Selecione um projeto" : type === "improvement" ? "Selecione uma melhoria" : "Nenhum";
+  const body = type === "unplanned"
+    ? [["Projetos", "project"], ["Melhorias", "improvement"]].map(([label, kind]) => {
+      const items = available(kind);
+      return items.length ? `<optgroup label="${label}">${items.map(option).join("")}</optgroup>` : "";
+    }).join("")
+    : available(type === "improvement" ? "improvement" : "project").map(option).join("");
+  projectSelect.innerHTML = `<option value="">${empty}</option>${body}`;
+  projectSelect.value = [...projectSelect.options].some((item) => item.value === selected) ? selected : "";
 }
 
 function refreshTaskOptions(selectedProject = "", selectedDeliverableId = "") {
-  const projectSelect = document.querySelector("#task-project");
-  const activeProjects = projects.filter((project) => project.status !== "Encerrado");
-  const selectedIsClosed = selectedProject && !activeProjects.some((project) => project.name === selectedProject);
-  const options = [...activeProjects.map((project) => project.name)];
-  if (selectedIsClosed) options.push(selectedProject);
-  projectSelect.innerHTML = `<option value="">Selecione um projeto</option>${options.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}`;
-  projectSelect.value = selectedProject;
-  refreshDeliverableOptions(selectedProject, selectedDeliverableId);
-  if (document.querySelector("#task-work-type").value !== "project" && projectSelect.options[0]) projectSelect.options[0].textContent = "Nenhum";
+  refreshTaskProjectOptions(selectedProject);
+  refreshDeliverableOptions(document.querySelector("#task-project").value, selectedDeliverableId);
   closePeopleSuggestions();
 }
 
@@ -2626,8 +2800,9 @@ function handleTaskSave(event) {
   const id = document.querySelector("#task-id").value || crypto.randomUUID();
   const oldTask = tasks.find((item) => item.id === id);
   // Atividade de projeto não deixa de ser de projeto; criada pelo fluxograma, é sempre de projeto.
-  const workType = oldTask && isProjectWork(oldTask) ? "project" : pendingFlowCreation && !oldTask ? "project" : document.querySelector("#task-work-type").value;
-  const projectWork = workType === "project";
+  // Atividade de projeto ou melhoria não muda de tipo; criada pelo fluxograma, segue o tipo do plano.
+  const workType = oldTask && isPlannedWork(oldTask) ? taskWorkType(oldTask) : document.querySelector("#task-work-type").value;
+  const projectWork = workType === "project" || workType === "improvement";
   const projectName = workType === "support" ? "" : document.querySelector("#task-project").value.trim();
   const deliverableId = projectWork ? document.querySelector("#task-deliverable").value : "";
   const end = document.querySelector("#task-end").value;
@@ -2640,8 +2815,10 @@ function handleTaskSave(event) {
   const peopleByName = new Map(people.map((person) => [person.name.toLocaleLowerCase("pt-BR"), person.name]));
   const unknownPeople = selectedPeople.filter((name) => !peopleByName.has(name.toLocaleLowerCase("pt-BR")));
   const project = projects.find((item) => item.name === projectName);
-  if (projectWork ? (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)) : (projectName && (!project || (project.status === "Encerrado" && project.name !== oldTask?.project)))) {
-    showTaskError(projectWork ? "Cadastre ou selecione um projeto ativo antes de salvar a atividade." : "Selecione um projeto ativo ou deixe o projeto relacionado em branco.", "general", "#task-project");
+  const invalidPlan = !project || (project.status === "Encerrado" && project.name !== oldTask?.project) || (projectWork && planKind(project) !== workType);
+  if (projectWork ? invalidPlan : (projectName && invalidPlan)) {
+    showTaskError(workType === "improvement" ? "Cadastre ou selecione uma melhoria ativa antes de salvar a atividade."
+      : projectWork ? "Cadastre ou selecione um projeto ativo antes de salvar a atividade." : "Selecione um projeto ou melhoria ativo, ou deixe o campo em branco.", "general", "#task-project");
     return;
   }
   if (deliverableId && !deliverables.some((item) => item.id === deliverableId && item.projectId === project.id)) {
@@ -3181,15 +3358,35 @@ function setProjectTab(tab) {
   document.querySelectorAll(".project-tab-panel").forEach((panel) => panel.classList.toggle("hidden", panel.id !== `project-panel-${tab}`));
 }
 
-function openProjectDialog(id = "") {
+function refreshProjectProductOptions(selectedId = "") {
+  const select = document.querySelector("#project-product");
+  const options = sortRegistry(products).filter((product) => isRegistryActive(product) || product.id === selectedId);
+  select.innerHTML = `<option value="">Selecione um produto</option>${options.map((product) => `<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}${isRegistryActive(product) ? "" : " (inativo)"}</option>`).join("")}`;
+  select.value = selectedId;
+}
+
+function openProjectDialog(id = "", kind = "project") {
   const project = projects.find((item) => item.id === id);
   const form = document.querySelector("#project-form");
   form.reset();
   setProjectTab("info");
+  // Melhoria: sem fases nem backlog; produto obrigatório e pelo menos um entregável
+  projectDialogKind = project ? planKind(project) : kind;
+  const improvement = projectDialogKind === "improvement";
+  document.querySelector("#project-dialog").classList.toggle("is-improvement", improvement);
+  document.querySelector("#project-dialog-eyebrow").textContent = improvement ? "MELHORIA DE PRODUTO" : "PORTFÓLIO";
+  document.querySelector("#project-name-label").innerHTML = `Nome da ${improvement ? "melhoria" : "projeto"} <b>*</b>`.replace("da projeto", "do projeto");
+  document.querySelector("#project-name").placeholder = improvement ? "Nome da melhoria" : "Nome do projeto";
+  document.querySelector("#project-description").placeholder = improvement ? "Descreva a melhoria (opcional)" : "Descreva o projeto (opcional)";
+  document.querySelector("#project-deliverables-heading").textContent = improvement ? "Entregáveis da melhoria" : "Entregáveis do projeto";
+  document.querySelector("#project-deliverables-hint").textContent = improvement ? "A melhoria precisa de pelo menos um entregável. Defina a ordem arrastando ou usando as setas ↑ ↓." : "Defina a ordem dos entregáveis arrastando ou usando as setas ↑ ↓.";
+  document.querySelector("#project-product").required = improvement;
+  document.querySelector("#project-submit").textContent = improvement ? "Salvar melhoria" : "Salvar projeto";
+  refreshProjectProductOptions(project?.productId || "");
   pendingPhaseAudit = [];
   pendingDeliverableAudit.clear();
   document.querySelector("#project-id").value = project?.id || "";
-  document.querySelector("#project-dialog-title").textContent = project ? "Editar projeto" : "Novo projeto";
+  document.querySelector("#project-dialog-title").textContent = improvement ? (project ? "Editar melhoria" : "Nova melhoria") : (project ? "Editar projeto" : "Novo projeto");
   document.querySelector("#project-name").value = project?.name || "";
   document.querySelector("#project-status").value = project?.status || "Ativo";
   document.querySelector("#project-description").value = project?.description || "";
@@ -3197,7 +3394,7 @@ function openProjectDialog(id = "") {
   document.querySelector("#project-requested-via").value = project?.requestedVia || "";
   document.querySelector("#project-request-date").value = project?.requestDate || "";
   const projectDeliverables = project ? deliverables.filter((item) => item.projectId === project.id) : [];
-  const phases = [...(project?.phases || projectDeliverables.map((item) => item.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))].filter((phase) => phase !== BACKLOG_PHASE);
+  const phases = improvement ? [IMPROVEMENT_PHASE] : [...(project?.phases || projectDeliverables.map((item) => item.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))].filter((phase) => phase !== BACKLOG_PHASE);
   document.querySelector("#project-phases-list").replaceChildren();
   renderProjectPhaseList([...new Set(phases), BACKLOG_PHASE]);
   document.querySelector("#new-project-deliverable").value = "";
@@ -3206,7 +3403,8 @@ function openProjectDialog(id = "") {
   document.querySelector("#new-backlog-item").value = "";
   const orderedPhases = [...new Set(phases), BACKLOG_PHASE];
   refreshDeliverablePhaseOptions(orderedPhases);
-  projectDeliverables.forEach((deliverable) => appendProjectDeliverableRow(deliverable, orderedPhases));
+  projectDeliverables.forEach((deliverable) => appendProjectDeliverableRow(improvement ? { ...deliverable, phase: IMPROVEMENT_PHASE } : deliverable, orderedPhases));
+  if (improvement) document.querySelector("#new-project-deliverable-phase").value = IMPROVEMENT_PHASE;
   updateDeliverableEditorEmpty();
   updateProjectCompletionUi();
   document.querySelector("#export-project-pdf").classList.toggle("hidden", !project);
@@ -3218,11 +3416,25 @@ async function handleProjectSave(event) {
   const id = document.querySelector("#project-id").value || crypto.randomUUID();
   const oldProject = projects.find((item) => item.id === id);
   const name = document.querySelector("#project-name").value.trim();
+  const improvement = projectDialogKind === "improvement";
+  const productId = improvement ? document.querySelector("#project-product").value : "";
   const duplicate = projects.some((project) => project.id !== id && project.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
   if (duplicate) {
     setProjectTab("info");
     document.querySelector("#project-name").focus();
-    showToast("Já existe um projeto com esse nome.");
+    showToast("Já existe um projeto ou melhoria com esse nome.");
+    return;
+  }
+  if (improvement && !products.some((product) => product.id === productId)) {
+    setProjectTab("info");
+    document.querySelector("#project-product").focus();
+    showToast("Selecione o produto da melhoria.");
+    return;
+  }
+  if (improvement && ![...document.querySelectorAll(PROJECT_DELIVERABLE_ROWS)].some((row) => row.querySelector("[data-deliverable-name]").value.trim())) {
+    setProjectTab("deliverables");
+    document.querySelector("#new-project-deliverable").focus();
+    showToast("A melhoria precisa de pelo menos um entregável.");
     return;
   }
   const phases = [...new Set([...document.querySelectorAll("#project-phases-list .project-phase-row")].map((row) => row.dataset.phase).filter((phase) => phase && phase !== BACKLOG_PHASE))];
@@ -3233,7 +3445,7 @@ async function handleProjectSave(event) {
     showToast("Os nomes dos entregáveis precisam ser únicos neste projeto.");
     return;
   }
-  const project = { ...oldProject, id, name, status: document.querySelector("#project-status").value, description: document.querySelector("#project-description").value.trim(), requester: document.querySelector("#project-requester").value.trim(), requestedVia: document.querySelector("#project-requested-via").value, requestDate: document.querySelector("#project-request-date").value, phases };
+  const project = { ...oldProject, id, name, status: document.querySelector("#project-status").value, description: document.querySelector("#project-description").value.trim(), requester: document.querySelector("#project-requester").value.trim(), requestedVia: document.querySelector("#project-requested-via").value, requestDate: document.querySelector("#project-request-date").value, phases, ...(improvement ? { kind: "improvement", productId } : {}) };
   const completedPhases = Object.fromEntries(Object.entries(oldProject?.completedPhases || {}).filter(([phase]) => phases.includes(phase)));
   project.completedPhases = completedPhases;
   project.phaseStatus = Object.fromEntries([...document.querySelectorAll("#project-phases-list [data-phase-status]")].filter((select) => phases.includes(select.dataset.phaseStatus)).map((select) => [select.dataset.phaseStatus, completedPhases[select.dataset.phaseStatus] ? "Concluída" : select.value === "Concluída" ? "Em andamento" : select.value]));
@@ -3332,8 +3544,8 @@ async function handleProjectSave(event) {
     renderFlowchart();
     if (shouldOrganizeFlow || reorderFlow) flowchart?.autoLayout(null, false);
   }
-  else renderSecondary("projects");
-  showToast(oldProject ? "Projeto atualizado." : "Projeto cadastrado.");
+  else if (currentView !== "team") renderSecondary(currentView);
+  showToast(improvement ? (oldProject ? "Melhoria atualizada." : "Melhoria cadastrada.") : (oldProject ? "Projeto atualizado." : "Projeto cadastrado."));
 }
 
 document.querySelector("#add-project-phase").addEventListener("click", () => {
@@ -3366,7 +3578,11 @@ document.querySelector("#new-project-phase").addEventListener("keydown", (event)
   }
 });
 
-document.querySelector("#add-project-deliverable").addEventListener("click", () => addProjectItem("#new-project-deliverable", () => document.querySelector("#new-project-deliverable-phase").value));
+document.querySelector("#add-project-deliverable").addEventListener("click", () => addProjectItem("#new-project-deliverable", () => (projectDialogKind === "improvement" ? IMPROVEMENT_PHASE : document.querySelector("#new-project-deliverable-phase").value)));
+document.querySelector("#project-new-product").addEventListener("click", async () => {
+  const product = await editProduct();
+  if (product) refreshProjectProductOptions(product.id);
+});
 document.querySelector("#add-backlog-item").addEventListener("click", () => addProjectItem("#new-backlog-item", () => BACKLOG_PHASE));
 document.querySelector("#new-backlog-item").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
@@ -3441,7 +3657,7 @@ function splitList(value) {
 }
 
 function exportBackup() {
-  const backup = { format: "plano-de-projetos-backup", version: 8, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, notificationSettings, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, workflows, };
+  const backup = { format: "plano-de-projetos-backup", version: 8, exportedAt: new Date().toISOString(), tasks, holidays, projects, people, deliverables, teams, notificationSettings, graphEdges: graphEdges.filter((edge) => edge.relation !== "phase-deliverable" && !edge.source.startsWith("phase:")), graphPositions, workflows, products, };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   downloadBlob(blob, `plano-projetos-backup-${new Date().toISOString().slice(0, 10)}.json`);
   showToast("Backup exportado.");
@@ -3449,7 +3665,7 @@ function exportBackup() {
 
 // ===== Compartilhar cadastros: enviar e receber projetos, workflows, pessoas e times sem o backup completo =====
 const SHARE_FORMAT = "c-planner-compartilhamento";
-const SHARE_GROUPS = { projects: "Projetos", workflows: "Workflows", people: "Pessoas", teams: "Times externos" };
+const SHARE_GROUPS = { projects: "Projetos", improvements: "Melhorias", workflows: "Workflows", people: "Pessoas", teams: "Times externos", products: "Produtos" };
 const sameRegistryName = (first, second) => String(first || "").trim().toLocaleLowerCase("pt-BR") === String(second || "").trim().toLocaleLowerCase("pt-BR");
 const registryFingerprint = (item) => JSON.stringify(Object.keys(item || {}).filter((key) => key !== "id").sort().map((key) => [key, item[key]]));
 
@@ -3473,7 +3689,7 @@ function shareGroupOrder(focus) {
 function projectShareBundle(project, includeUnplanned = false) {
   const projectDeliverables = deliverables.filter((item) => item.projectId === project.id);
   const deliverableIds = new Set(projectDeliverables.map((item) => item.id));
-  const projectTasks = tasks.filter((task) => task.project === project.name && (isProjectWork(task) || includeUnplanned))
+  const projectTasks = tasks.filter((task) => task.project === project.name && (isPlannedWork(task) || includeUnplanned))
     .map((task) => ({ ...task, projectLinks: [], sharedDeliverableIds: (task.sharedDeliverableIds || []).filter((id) => deliverableIds.has(id)) }));
   const belongs = projectNodeMatcher(project.id, projectTasks.map((task) => task.id), [...deliverableIds]);
   return {
@@ -3559,44 +3775,55 @@ function openRegistryShareDialog({ title, description, groups, order, confirmLab
 }
 
 function openShareSendDialog(focus) {
-  const sortedProjects = [...projects].sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  const byName = (first, second) => first.name.localeCompare(second.name, "pt-BR");
+  const sortedProjects = projects.filter((project) => !isImprovement(project)).sort(byName);
+  const sortedImprovements = projects.filter(isImprovement).sort(byName);
+  const sortedProducts = sortRegistry(products);
   const sortedWorkflows = [...workflows].sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
   const sortedPeople = sortRegistry(people);
   const sortedTeams = sortRegistry(teams);
+  const planItem = (project) => {
+    const own = tasks.filter((task) => task.project === project.name);
+    const planned = own.filter(isPlannedWork).length;
+    const unplanned = own.length - planned;
+    const product = isImprovement(project) && productName(project.productId) ? `${productName(project.productId)} · ` : "";
+    return { label: project.name, detail: `${product}${planned} ${planned === 1 ? "atividade" : "atividades"} ${isImprovement(project) ? "da melhoria" : "de projeto"}${unplanned ? ` · ${unplanned} ${unplanned === 1 ? "não planejada" : "não planejadas"}` : ""} · ${deliverables.filter((item) => item.projectId === project.id).length} entregáveis · ${project.status}` };
+  };
+  // A opção de levar as não planejadas fica embaixo do último grupo de planos da lista
+  const hasUnplanned = tasks.some((task) => !isPlannedWork(task) && projects.some((project) => project.name === task.project));
+  const unplannedOption = hasUnplanned ? '<label class="share-option"><input type="checkbox" data-include-unplanned /> Incluir atividades não planejadas relacionadas aos projetos e melhorias</label>' : "";
   const groups = {
-    projects: {
-      items: sortedProjects.map((project) => {
-        const own = tasks.filter((task) => task.project === project.name);
-        const planned = own.filter(isProjectWork).length;
-        const unplanned = own.length - planned;
-        return { label: project.name, detail: `${planned} ${planned === 1 ? "atividade" : "atividades"} de projeto${unplanned ? ` · ${unplanned} ${unplanned === 1 ? "não planejada" : "não planejadas"}` : ""} · ${deliverables.filter((item) => item.projectId === project.id).length} entregáveis · ${project.status}` };
-      }),
-      footer: tasks.some((task) => !isProjectWork(task) && projects.some((project) => project.name === task.project))
-        ? '<label class="share-option"><input type="checkbox" data-include-unplanned /> Incluir atividades não planejadas relacionadas aos projetos</label>'
-        : "",
-    },
+    projects: { items: sortedProjects.map(planItem), footer: sortedImprovements.length ? "" : unplannedOption },
+    improvements: { items: sortedImprovements.map(planItem), footer: sortedImprovements.length ? unplannedOption : "" },
     workflows: { items: sortedWorkflows.map((workflow) => ({ label: workflow.name, detail: `${(workflow.activities || []).length} atividades` })) },
     people: { items: sortedPeople.map((person) => ({ label: person.name, detail: isRegistryActive(person) ? "" : "Inativa" })) },
     teams: { items: sortedTeams.map((team) => ({ label: team.name, detail: isRegistryActive(team) ? "" : "Inativo" })) },
+    products: { items: sortedProducts.map((product) => ({ label: product.name, detail: isRegistryActive(product) ? "" : "Inativo" })) },
   };
   openRegistryShareDialog({
     title: "Enviar cadastros",
-    description: "Escolha o que compartilhar. Tudo vai num único arquivo para enviar a outra pessoa. Pessoas e times usados nos projetos e workflows escolhidos vão junto.",
+    description: "Escolha o que compartilhar. Tudo vai num único arquivo para enviar a outra pessoa. Pessoas, times e produtos usados nos projetos, melhorias e workflows escolhidos vão junto.",
     groups,
     order: shareGroupOrder(focus),
     confirmLabel: "Gerar arquivo",
     onConfirm: (selection, dialog) => {
       const includeUnplanned = Boolean(dialog.querySelector("[data-include-unplanned]")?.checked);
-      const bundles = [...selection.projects.keys()].map((index) => projectShareBundle(sortedProjects[index], includeUnplanned));
+      const bundles = [
+        ...[...selection.projects.keys()].map((index) => projectShareBundle(sortedProjects[index], includeUnplanned)),
+        ...[...selection.improvements.keys()].map((index) => projectShareBundle(sortedImprovements[index], includeUnplanned)),
+      ];
+      const usedProductIds = new Set(bundles.map((bundle) => bundle.project.productId).filter(Boolean));
+      const chosenProducts = sortedProducts.filter((product, index) => selection.products.has(index) || usedProductIds.has(product.id));
       const chosenWorkflows = [...selection.workflows.keys()].map((index) => sortedWorkflows[index]);
       const referenced = referencedRegistry(bundles, chosenWorkflows);
       const chosenPeople = sortedPeople.filter((person, index) => selection.people.has(index) || referenced.personNames.has(person.name.toLocaleLowerCase("pt-BR")));
       const chosenTeams = sortedTeams.filter((team, index) => selection.teams.has(index) || referenced.teamIds.has(team.id));
-      const payload = { format: SHARE_FORMAT, version: 1, exportedAt: new Date().toISOString(), projects: bundles, workflows: chosenWorkflows, people: chosenPeople, teams: chosenTeams };
+      const payload = { format: SHARE_FORMAT, version: 1, exportedAt: new Date().toISOString(), projects: bundles, workflows: chosenWorkflows, people: chosenPeople, teams: chosenTeams, products: chosenProducts };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const singleName = bundles.length === 1 && !chosenWorkflows.length ? `-${bundles[0].project.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLocaleLowerCase("pt-BR")}` : "";
       downloadBlob(blob, `c-planner-compartilhamento${singleName}-${new Date().toISOString().slice(0, 10)}.json`);
-      const parts = [[bundles.length, "projeto", "projetos"], [chosenWorkflows.length, "workflow", "workflows"], [chosenPeople.length, "pessoa", "pessoas"], [chosenTeams.length, "time", "times"]]
+      const improvementCount = bundles.filter((bundle) => isImprovement(bundle.project)).length;
+      const parts = [[bundles.length - improvementCount, "projeto", "projetos"], [improvementCount, "melhoria", "melhorias"], [chosenWorkflows.length, "workflow", "workflows"], [chosenPeople.length, "pessoa", "pessoas"], [chosenTeams.length, "time", "times"], [chosenProducts.length, "produto", "produtos"]]
         .filter(([count]) => count).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
       showToast(`Arquivo gerado com ${parts.join(", ")}.`);
     },
@@ -3625,8 +3852,11 @@ function pickShareFile(focus) {
       showToast("Esse arquivo não é um compartilhamento do C_Planner.");
       return;
     }
+    const bundles = Array.isArray(data.projects) ? data.projects.filter((bundle) => bundle?.project?.id && bundle.project.name) : [];
     openShareReceiveDialog({
-      projects: Array.isArray(data.projects) ? data.projects.filter((bundle) => bundle?.project?.id && bundle.project.name) : [],
+      projects: bundles.filter((bundle) => !isImprovement(bundle.project)),
+      improvements: bundles.filter((bundle) => isImprovement(bundle.project)),
+      products: Array.isArray(data.products) ? data.products.filter((product) => product?.id && product.name) : [],
       workflows: Array.isArray(data.workflows) ? data.workflows.filter((workflow) => workflow?.id && workflow.name) : [],
       people: Array.isArray(data.people) ? data.people.filter((person) => person?.name) : [],
       teams: Array.isArray(data.teams) ? data.teams.filter((team) => team?.id && team.name) : [],
@@ -3651,21 +3881,25 @@ function openShareReceiveDialog(data, focus) {
     if (registryFingerprint(item) === registryFingerprint({ ...local, name: item.name })) return { label: item.name, checked: false, disabled: true, extra: shareStatusPill(female ? "Igual à sua" : "Igual ao seu", "same") };
     return { label: item.name, detail: "Marque para atualizar o seu cadastro com estes dados", checked: true, extra: shareStatusPill(female ? "Diferente da sua" : "Diferente do seu", "diff") };
   };
+  const planItems = (group, list) => list.map((bundle, index) => {
+    const local = localProject(bundle);
+    const female = group === "improvements";
+    return { label: bundle.project.name, detail: `${(bundle.tasks || []).length} atividades · ${(bundle.deliverables || []).length} entregáveis`, checked: true, extra: local ? `${shareStatusPill(`Já existe${sameRegistryName(local.name, bundle.project.name) ? "" : `: ${local.name}`}`, "diff")}${shareModeSelect(group, index)}` : shareStatusPill(female ? "Nova" : "Novo", "new") };
+  });
   const groups = {
-    projects: { items: data.projects.map((bundle, index) => {
-      const local = localProject(bundle);
-      return { label: bundle.project.name, detail: `${(bundle.tasks || []).length} atividades · ${(bundle.deliverables || []).length} entregáveis`, checked: true, extra: local ? `${shareStatusPill(`Já existe${sameRegistryName(local.name, bundle.project.name) ? "" : `: ${local.name}`}`, "diff")}${shareModeSelect("projects", index)}` : shareStatusPill("Novo", "new") };
-    }) },
+    projects: { items: planItems("projects", data.projects) },
+    improvements: { items: planItems("improvements", data.improvements) },
     workflows: { items: data.workflows.map((workflow, index) => {
       const local = localWorkflow(workflow);
       return { label: workflow.name, detail: `${(workflow.activities || []).length} atividades`, checked: true, extra: local ? `${shareStatusPill("Já existe", "diff")}${shareModeSelect("workflows", index)}` : shareStatusPill("Novo", "new") };
     }) },
     people: { items: data.people.map((person) => registryItem(person, people.find((item) => sameRegistryName(item.name, person.name)), true)) },
     teams: { items: data.teams.map((team) => registryItem(team, teams.find((item) => sameRegistryName(item.name, team.name)), false)) },
+    products: { items: data.products.map((product) => registryItem(product, products.find((item) => sameRegistryName(item.name, product.name)), false)) },
   };
   openRegistryShareDialog({
     title: "Receber cadastros",
-    description: "Escolha o que importar. Nada além dos itens marcados muda nos seus dados. Pessoas e times usados nos projetos e workflows importados são adicionados se você ainda não os tiver.",
+    description: "Escolha o que importar. Nada além dos itens marcados muda nos seus dados. Pessoas, times e produtos usados nos projetos, melhorias e workflows importados são adicionados se você ainda não os tiver.",
     groups,
     order: shareGroupOrder(focus),
     confirmLabel: "Importar",
@@ -3680,7 +3914,10 @@ function uniqueRegistryName(base, list) {
 }
 
 function applyShareImport(data, selection, { localProject, localWorkflow }) {
-  const chosenProjects = [...selection.projects].map(([index, mode]) => ({ bundle: data.projects[index], local: localProject(data.projects[index]), mode }));
+  const chosenProjects = [
+    ...[...selection.projects].map(([index, mode]) => ({ bundle: data.projects[index], local: localProject(data.projects[index]), mode })),
+    ...[...selection.improvements].map(([index, mode]) => ({ bundle: data.improvements[index], local: localProject(data.improvements[index]), mode })),
+  ];
   const chosenWorkflows = [...selection.workflows].map(([index, mode]) => ({ workflow: data.workflows[index], local: localWorkflow(data.workflows[index]), mode }));
   const required = referencedRegistry(chosenProjects.map(({ bundle }) => ({ tasks: bundle.tasks || [] })), chosenWorkflows.map(({ workflow }) => workflow));
   const counts = { projects: 0, workflows: 0, added: 0, updated: 0, automatic: 0 };
@@ -3706,6 +3943,27 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
     if (!selection.teams.has(index)) counts.automatic += 1;
   });
   const mapTeamIds = (ids) => (ids || []).map((id) => teamIdMap.get(id) || (teams.some((team) => team.id === id) ? id : null)).filter(Boolean);
+
+  // Produtos: ligados pelo id; o produto recebido passa a apontar para o cadastro local de mesmo nome
+  const productIdMap = new Map();
+  const requiredProductIds = new Set(chosenProjects.map(({ bundle }) => bundle.project.productId).filter(Boolean));
+  data.products.forEach((product, index) => {
+    const local = products.find((item) => sameRegistryName(item.name, product.name));
+    if (local) {
+      productIdMap.set(product.id, local.id);
+      if (selection.products.has(index) && registryFingerprint(product) !== registryFingerprint({ ...local, name: product.name })) {
+        products = products.map((item) => item.id === local.id ? { ...product, id: local.id, name: local.name } : item);
+        counts.updated += 1;
+      }
+      return;
+    }
+    if (!selection.products.has(index) && !requiredProductIds.has(product.id)) return;
+    const id = products.some((item) => item.id === product.id) ? crypto.randomUUID() : product.id;
+    products = [...products, { ...product, id }];
+    productIdMap.set(product.id, id);
+    counts.added += 1;
+    if (!selection.products.has(index)) counts.automatic += 1;
+  });
 
   // Pessoas: as atividades usam o nome, então o nome local é mantido
   data.people.forEach((person, index) => {
@@ -3745,7 +4003,7 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
       const localDeliverableIds = deliverables.filter((item) => item.projectId === local.id).map((item) => item.id);
       // Não planejadas locais ficam (o arquivo pode não trazê-las), salvo as que vêm de novo no arquivo
       const incomingTaskIds = new Set((bundle.tasks || []).map((task) => task.id));
-      const removedTask = (task) => task.project === local.name && (isProjectWork(task) || incomingTaskIds.has(task.id));
+      const removedTask = (task) => task.project === local.name && (isPlannedWork(task) || incomingTaskIds.has(task.id));
       const localTaskIds = tasks.filter(removedTask).map((task) => task.id);
       const belongs = projectNodeMatcher(local.id, localTaskIds, localDeliverableIds);
       deliverables = deliverables.filter((item) => item.projectId !== local.id);
@@ -3760,6 +4018,7 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
     const deliverableMap = new Map((bundle.deliverables || []).map((item) => [item.id, freshId(item.id, deliverables)]));
     const taskMap = new Map((bundle.tasks || []).map((task) => [task.id, freshId(task.id, tasks)]));
     const importedProject = { ...bundle.project, id: projectId, name };
+    if (isImprovement(importedProject)) importedProject.productId = productIdMap.get(bundle.project.productId) || (products.some((product) => product.id === bundle.project.productId) ? bundle.project.productId : "");
     projects = replace ? projects.map((item) => item.id === local.id ? importedProject : item) : [...projects, importedProject];
     if (replace && name !== local.name) tasks = tasks.map((task) => task.project === local.name ? { ...task, project: name } : task);
     deliverables = [...deliverables, ...(bundle.deliverables || []).map((item) => ({ ...item, id: deliverableMap.get(item.id), projectId }))];
@@ -3799,9 +4058,9 @@ function applyShareImport(data, selection, { localProject, localWorkflow }) {
   if (currentView === "flowchart") renderFlowchart();
   else if (currentView === "workflows") renderWorkflows();
   else if (currentView !== "team") renderSecondary(currentView);
-  const parts = [[counts.projects, "projeto", "projetos"], [counts.workflows, "workflow", "workflows"], [counts.added, "cadastro novo", "cadastros novos"], [counts.updated, "cadastro atualizado", "cadastros atualizados"]]
+  const parts = [[counts.projects, "projeto ou melhoria", "projetos e melhorias"], [counts.workflows, "workflow", "workflows"], [counts.added, "cadastro novo", "cadastros novos"], [counts.updated, "cadastro atualizado", "cadastros atualizados"]]
     .filter(([count]) => count).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
-  showToast(`Importado: ${parts.join(", ") || "nada mudou"}.${counts.automatic ? ` ${counts.automatic} ${counts.automatic === 1 ? "pessoa ou time foi adicionado" : "pessoas ou times foram adicionados"} por ser usado nas atividades importadas.` : ""}`);
+  showToast(`Importado: ${parts.join(", ") || "nada mudou"}.${counts.automatic ? ` ${counts.automatic} ${counts.automatic === 1 ? "pessoa, time ou produto foi adicionado" : "pessoas, times ou produtos foram adicionados"} por ser usado nas atividades importadas.` : ""}`);
 }
 
 // Situação dos envios aos times externos: "Enviado", "Pendente", "Parcial (pendente: ...)" ou "N/A" (meu time).
@@ -3997,6 +4256,7 @@ async function importBackup(file) {
     graphEdges = Array.isArray(backup.graphEdges) ? backup.graphEdges : [];
     graphPositions = backup.graphPositions && typeof backup.graphPositions === "object" ? backup.graphPositions : {};
     workflows = Array.isArray(backup.workflows) ? backup.workflows : [];
+    products = Array.isArray(backup.products) ? backup.products : [];
     notificationSettings = normalizeNotificationSettings(backup.notificationSettings);
     migrateTaskExecution();
     migrateDeliverables();
@@ -4233,7 +4493,11 @@ document.addEventListener("keydown", (event) => {
   }
 });
 elements.dialog.addEventListener("close", closePeopleSuggestions);
-document.querySelector("#task-project").addEventListener("change", (event) => refreshDeliverableOptions(event.target.value));
+document.querySelector("#task-project").addEventListener("change", (event) => {
+  refreshDeliverableOptions(event.target.value);
+  const deliverableSelect = document.querySelector("#task-deliverable");
+  if (document.querySelector("#task-work-type").value === "improvement" && deliverableSelect.options.length === 2) deliverableSelect.value = deliverableSelect.options[1].value;
+});
 document.querySelector("#task-work-type").addEventListener("change", updateTaskWorkTypeFields);
 document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -4468,7 +4732,7 @@ flowchart = createFlowchart(flowContainer, {
   },
   onEdgesChange: (updatedEdges) => {
     const project = projects.find((item) => item.id === selectedFlowProjectId);
-    const visibleTasks = tasks.filter((task) => isProjectWork(task) && (task.project === project?.name || (task.projectLinks || []).includes(project?.id)));
+    const visibleTasks = tasks.filter((task) => isPlannedWork(task) && (task.project === project?.name || (task.projectLinks || []).includes(project?.id)));
     const visibleDeliverables = deliverables.filter((item) => item.projectId === project?.id);
     const visibleIds = new Set([
       ...(project ? [`project:${project.id}`] : []),
