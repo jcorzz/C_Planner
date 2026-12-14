@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.11.0",
+		"date": "2026-12-14",
+		"changes": [
+			"Melhorias de produto: nova tela Melhorias, com plano de ação no fluxograma, produto obrigatório e pelo menos um entregável; aba Produtos para cadastrar, inativar e remover produtos.",
+			"Tipos de trabalho: cada atividade é de Projeto, Melhoria de produto, Sustentação interna ou Não planejada. Não planejadas podem ser relacionadas a um projeto ou melhoria e ficam fora do fluxograma.",
+			"Atividades: ponto laranja nas não planejadas, filtros Tipo de trabalho e Produto, agrupamento por tipo e coluna Tipo de trabalho na exportação.",
+			"Compartilhar cadastros: melhorias e produtos podem ser enviados e recebidos, e as atividades não planejadas vão junto só se você escolher.",
+			"A página Tabela do time passa a se chamar Atividades."
+		]
+	},
+	{
 		"version": "0.10.0",
 		"date": "2026-12-11",
 		"changes": [
