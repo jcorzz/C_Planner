@@ -504,3 +504,6 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 
 /* Cadastro da atividade: campos alinhados pelo topo; uma nota embaixo de um campo não estica o vizinho */
 #task-panel-general > .form-field { align-content: start; }
+
+/* Contador do menu Atividades: mesmo formato do de Notificações, em cor neutra */
+.nav-count.nav-count-neutral { color: #d6f1f4; background: #24606f; }
