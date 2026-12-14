@@ -2442,7 +2442,7 @@ function setView(view) {
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.querySelectorAll(".page-section").forEach((section) => section.classList.add("hidden"));
   document.querySelector(`#${view}-view`).classList.remove("hidden");
-  const labels = { flowchart: "Fluxograma", team: "Tabela do time", projects: "Projetos", improvements: "Melhorias", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog", workflows: "Workflows" };
+  const labels = { flowchart: "Fluxograma", team: "Atividades", projects: "Projetos", improvements: "Melhorias", people: "Pessoas", notifications: "Notificações", settings: "Configurações e backup", changelog: "Changelog", workflows: "Workflows" };
   document.querySelector("#breadcrumb-current").textContent = labels[view];
   if (view === "flowchart") {
     renderFlowchart();
@@ -2987,7 +2987,7 @@ function finishTaskSave(oldTask, projectWork = false) {
     if (!oldTask && projectWork) flowchart?.autoLayout(null, false);
   }
   else if (currentView !== "team") renderSecondary(currentView);
-  showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada à tabela do time.");
+  showToast(oldTask ? "Atividade atualizada." : "Atividade adicionada.");
 }
 
 function handleQuickTaskPeopleChange(id, name, checked) {
@@ -4236,7 +4236,7 @@ function exportTableXlsx() {
       task.effort && Number.isFinite(effort) ? { number: effort } : { text: "" },
     ];
   });
-  downloadBlob(buildXlsx("Tabela do time", columns, rows), `tabela-do-time-${localDateValue()}.xlsx`);
+  downloadBlob(buildXlsx("Atividades", columns, rows), `atividades-${localDateValue()}.xlsx`);
   showToast(`Tabela exportada: ${list.length} ${list.length === 1 ? "atividade" : "atividades"}.`);
 }
 

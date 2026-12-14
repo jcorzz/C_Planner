@@ -1,6 +1,6 @@
 # C_Planner
 
-Primeiro protótipo da visão global do time, com a Tabela do Time como tela inicial.
+Primeiro protótipo da visão global do time, com a tela Atividades como tela inicial.
 
 ## Executar
 
