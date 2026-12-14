@@ -459,8 +459,13 @@ function renderHandoffWarning(task) {
   return `<span class="handoff-warning" title="${escapeHtml(message)}" aria-label="${escapeHtml(message)}" role="img">⚠</span>`;
 }
 
+// Sustentação e não planejada valem como gravadas. Atividade do fluxograma (projeto ou melhoria, ou antiga sem tipo)
+// segue sempre o tipo do plano a que pertence.
 function taskWorkType(task) {
-  return Object.hasOwn(WORK_TYPES, task?.workType || "") ? task.workType : "project";
+  const stored = Object.hasOwn(WORK_TYPES, task?.workType || "") ? task.workType : "project";
+  if (stored !== "project" && stored !== "improvement") return stored;
+  const plan = projects.find((item) => item.name === task?.project);
+  return plan ? planKind(plan) : stored;
 }
 
 function isProjectWork(task) {
@@ -2343,6 +2348,7 @@ function applyWorkflowToProject(event) {
     return {
       id: idMap.get(`task:${activity.id}`).slice("task:".length),
       name: activity.name,
+      workType: planKind(project),
       project: project.name,
       projectLinks: [],
       deliverableId: application.deliverableId,
