@@ -501,3 +501,6 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 #project-dialog.is-improvement #new-project-deliverable-phase { display: none; }
 .product-picker { display: flex; gap: 8px; align-items: center; }
 .product-picker select { flex: 1; min-width: 0; }
+
+/* Cadastro da atividade: campos alinhados pelo topo; uma nota embaixo de um campo não estica o vizinho */
+#task-panel-general > .form-field { align-content: start; }
