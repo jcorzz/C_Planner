@@ -36,7 +36,6 @@ const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Ca
 const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
 // Tipos de trabalho (Projeto Fênix). Atividades antigas, sem tipo gravado, são de projeto.
 const WORK_TYPES = { project: "Projeto", support: "Sustentação interna", unplanned: "Não planejada" };
-const WORK_TYPE_SHORT = { project: "Projeto", support: "Sustentação", unplanned: "Não planejada" };
 const FIELD_FILTER_LABELS = { project: "Projeto", phase: "Fase", workType: "Tipo de trabalho", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
 const FILTER_FIELDS = ["project", "phase", "workType", "person", "priority", "team", "due"];
 // Filtros que aceitam vários valores ao mesmo tempo.
@@ -459,9 +458,9 @@ function isProjectWork(task) {
   return taskWorkType(task) === "project";
 }
 
-function renderWorkTypeTag(task) {
-  const type = taskWorkType(task);
-  return `<span class="work-type-tag work-type-${type}" title="Tipo de trabalho: ${escapeHtml(WORK_TYPES[type])}">${escapeHtml(WORK_TYPE_SHORT[type])}</span>`;
+// Só a não planejada ganha marca ao lado do nome; o tipo por extenso fica na coluna Projeto / Entregável.
+function renderWorkTypeMark(task) {
+  return taskWorkType(task) === "unplanned" ? '<span class="work-type-dot" title="Não planejada" aria-label="Não planejada" role="img"></span>' : "";
 }
 
 function getTaskTeamNames(task) {
@@ -1081,10 +1080,12 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? dueSoonLabel(dateDistance(task.end)) : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeTag(task)}${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
+      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}</small>` : ""}</td>
       <td>${projectWork
         ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || "Sem entregável"}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
-        : `<span class="project-name" title="${escapeHtml(projectLabel || "Sem projeto")}">${escapeHtml(projectLabel || "—")}</span>${projectLabel ? '<span class="deliverable-name">Projeto relacionado</span>' : ""}`}</td>
+        : projectLabel
+          ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`
+          : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => `<span class="assignee-chip"><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}</span>`).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>

@@ -325,7 +325,9 @@ body.flow-expanded .flow-canvas-wrap { height: calc(100vh - 128px); max-height: 
 .handoff-empty { margin: 4px 0 0; color: #87938a; font-size: 10px; font-weight: 400; }
 .task-name-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .task-name-line .task-name { min-width: 0; }
-/* Tipo de trabalho: etiqueta discreta ao lado do nome; não mexe nas cores de status. */
+/* Tipo de trabalho: ponto laranja ao lado do nome da não planejada; etiquetas só nas opções do filtro. Não mexe nas cores de status. */
+.work-type-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e07b39; box-shadow: 0 0 0 2px #fcefe7; }
+.project-name.work-type-label { color: #8a968f; font-weight: 500; }
 .work-type-tag { flex: none; display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid transparent; border-radius: 9px; font-size: 8px; font-weight: 600; white-space: nowrap; }
 .work-type-project { color: #3f6f86; background: #edf4f8; border-color: #dbe8ef; }
 .work-type-support { color: #6b5a9a; background: #f2effa; border-color: #e3ddf3; }
