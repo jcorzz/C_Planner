@@ -24,7 +24,17 @@ ipcMain.handle("app:export-pdf", async (_event, { html, defaultName }) => {
   const printWindow = new BrowserWindow({ show: false });
   try {
     await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const pdf = await printWindow.webContents.printToPDF({ pageSize: "A4", printBackground: true });
+    // Rodapé pelo próprio PDF (fora da área do conteúdo), para não sobrepor o texto perto do fim da página.
+    await printWindow.webContents.insertCSS(".brand-footer{display:none!important}body{padding-bottom:0!important}");
+    const footer = `Gerado pelo C_Planner · ${new Date().toLocaleDateString("pt-BR")} · Página <span class="pageNumber"></span> de <span class="totalPages"></span>`;
+    const pdf = await printWindow.webContents.printToPDF({
+      pageSize: "A4",
+      printBackground: true,
+      margins: { top: 0.45, bottom: 0.6, left: 0.45, right: 0.45 },
+      displayHeaderFooter: true,
+      headerTemplate: "<div></div>",
+      footerTemplate: `<div style="width:100%;margin:0 0.45in;padding-top:4px;border-top:1px solid #d8e2dc;text-align:center;color:#6e8175;font-family:'Segoe UI',Arial,sans-serif;font-size:8px">${footer}</div>`,
+    });
     await fs.writeFile(filePath, pdf);
     return { canceled: false, filePath };
   } finally {
