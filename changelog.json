@@ -1,5 +1,12 @@
 [
 	{
+		"version": "0.13.1",
+		"date": "2026-12-15",
+		"changes": [
+			"Atividades: a coluna Período previsto fica mais curta quando faltam datas: Até 08/dez (só fim), Desde 02/nov (só início) e Sem datas (nenhuma). A bolinha de situação só aparece quando há fim previsto."
+		]
+	},
+	{
 		"version": "0.13.0",
 		"date": "2026-12-15",
 		"changes": [
