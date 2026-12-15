@@ -1199,7 +1199,7 @@ function renderTable() {
           : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
-      <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
+      <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); const considered = !away && consideredAbsencesFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : considered ? ` title="${escapeHtml(considered)} já considerada no prazo"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : considered ? '<span class="absence-flag absence-considered-flag" aria-label="Ausência já considerada no prazo">✓</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
       <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
@@ -1572,8 +1572,14 @@ function absenceLabel(absence) {
 }
 
 // Período da atividade: início real ou previsto até o fim previsto (sem datas, não há conflito).
+// Sem início previsto, só o prazo importa: a pessoa organiza o próprio tempo e só a data de
+// conclusão é conferida (o início real, preenchido ao iniciar, não amplia o período).
 function taskPeriod(task) {
-  const start = task.actualStart || task.start || task.end;
+  if (!task.start) {
+    const date = task.end || task.actualStart;
+    return date ? [date, date] : null;
+  }
+  const start = task.actualStart || task.start;
   const end = task.end || start;
   return start ? [start, end < start ? start : end] : null;
 }
@@ -1586,17 +1592,35 @@ function absenceConflicts(names, period) {
     .map((absence) => ({ name, absence })));
 }
 
-// Responsáveis do meu time ausentes durante o período de uma atividade pendente.
-function taskAbsenceConflicts(task) {
+// Responsáveis do meu time ausentes durante o período de uma atividade pendente (inclui as já consideradas).
+function taskAbsenceConflictsAll(task) {
   if (task.executionType === "external" || CLOSED_TASK_STATUSES.includes(task.status)) return [];
   const period = taskPeriod(task);
   // Ausências que já terminaram não geram aviso.
   return absenceConflicts(task.people || [], period).filter(({ absence }) => absenceEnd(absence) >= todayValue());
 }
 
+// Ausência marcada na atividade como "já considerada no prazo". Vale só enquanto as datas
+// da ausência forem as mesmas da marcação: se mudarem, o aviso volta.
+function isAbsenceConsidered(task, { name, absence }) {
+  return (task.consideredAbsences || []).some((item) => item.name === name && item.absenceId === absence.id && item.start === absence.start && item.end === absenceEnd(absence));
+}
+
+// Conflitos que ainda pedem atenção: os não marcados como considerados no prazo.
+function taskAbsenceConflicts(task) {
+  return taskAbsenceConflictsAll(task).filter((conflict) => !isAbsenceConsidered(task, conflict));
+}
+
 function absenceConflictsFor(task, name) {
   return conflictText(taskAbsenceConflicts(task).filter((item) => item.name === name)).replace(`${name}: `, "");
 }
+
+function consideredAbsencesFor(task, name) {
+  return conflictText(taskAbsenceConflictsAll(task).filter((item) => item.name === name && isAbsenceConsidered(task, item))).replace(`${name}: `, "");
+}
+
+const consideredAbsenceKey = ({ name, absence }) => `${name}|${absence.id}`;
+let consideredAbsenceDraft = [];
 
 // Formulário da atividade: avisa se algum responsável estará ausente no período.
 function updateTaskAbsenceWarning() {
@@ -1604,9 +1628,20 @@ function updateTaskAbsenceWarning() {
   const internal = document.querySelector("#task-execution-type").value === "internal" && taskDialogMode === "task";
   const status = document.querySelector("#task-status").value;
   const draft = { executionType: internal ? "internal" : "external", status, people: splitList(document.querySelector("#task-people").value), start: document.querySelector("#task-start").value, end: document.querySelector("#task-end").value, actualStart: document.querySelector("#task-actual-start").value };
-  const conflicts = internal ? taskAbsenceConflicts(draft) : [];
+  draft.consideredAbsences = consideredAbsenceDraft;
+  const all = internal ? taskAbsenceConflictsAll(draft) : [];
+  const conflicts = all.filter((conflict) => !isAbsenceConsidered(draft, conflict));
   warning.textContent = conflicts.length ? `⚠ Ausência no período da atividade: ${conflictText(conflicts)}.` : "";
   warning.hidden = !conflicts.length;
+  const list = document.querySelector("#task-absence-considered");
+  list.innerHTML = all.map((conflict) => `<label class="absence-considered"><input type="checkbox" data-considered-absence="${escapeHtml(consideredAbsenceKey(conflict))}" ${isAbsenceConsidered(draft, conflict) ? "checked" : ""} /> Já considerada no prazo · ${escapeHtml(conflictText([conflict]))}</label>`).join("");
+  list.hidden = !all.length;
+  list.querySelectorAll("[data-considered-absence]").forEach((input) => input.addEventListener("change", () => {
+    const conflict = all.find((item) => consideredAbsenceKey(item) === input.dataset.consideredAbsence);
+    consideredAbsenceDraft = consideredAbsenceDraft.filter((item) => `${item.name}|${item.absenceId}` !== input.dataset.consideredAbsence);
+    if (input.checked && conflict) consideredAbsenceDraft.push({ name: conflict.name, absenceId: conflict.absence.id, start: conflict.absence.start, end: absenceEnd(conflict.absence) });
+    updateTaskAbsenceWarning();
+  }));
 }
 
 function conflictText(conflicts) {
@@ -2793,6 +2828,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   setTaskTab("general");
   document.querySelector("#task-people").dataset.ownerDefault = "";
   if (!task) applyImprovementOwnerDefault();
+  consideredAbsenceDraft = (task?.consideredAbsences || []).map((item) => ({ ...item }));
   updateTaskAbsenceWarning();
   elements.dialog.showModal();
 }
@@ -3094,9 +3130,12 @@ function handleTaskSave(event) {
     actualEnd: document.querySelector("#task-actual-end").value || (status === "Concluída" ? new Date().toISOString().slice(0, 10) : ""),
     description: document.querySelector("#task-description").value.trim(),
     replans: oldTask?.replans || [],
+    consideredAbsences: [],
     checklist: readChecklist(),
     ...(oldTask?.workflowOrigin ? { workflowOrigin: oldTask.workflowOrigin } : {}),
   };
+  // Guarda só as marcações de ausências que ainda conflitam com a atividade.
+  task.consideredAbsences = consideredAbsenceDraft.filter((item) => taskAbsenceConflictsAll(task).some((conflict) => isAbsenceConsidered({ consideredAbsences: [item] }, conflict)));
   if (task.start && task.end && task.end < task.start) {
     showTaskError("A data de término precisa ser igual ou posterior à data de início.", "schedule", "#task-end");
     return;
