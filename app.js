@@ -587,6 +587,14 @@ function dateLabel(value) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(date).replace(" de ", "/").replace(".", "");
 }
 
+// Período previsto na tabela: "Até 08/dez" só com fim, "Desde 02/nov" só com início, "Sem datas" sem nenhuma.
+function periodLabel(task) {
+  if (task.start && task.end) return `${dateLabel(task.start)} — ${dateLabel(task.end)}`;
+  if (task.end) return `Até ${dateLabel(task.end)}`;
+  if (task.start) return `Desde ${dateLabel(task.start)}`;
+  return '<em class="date-empty">Sem datas</em>';
+}
+
 function localDateValue(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -1231,7 +1239,7 @@ function renderTable() {
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); const considered = !away && consideredAbsencesFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : considered ? ` title="${escapeHtml(considered)} já considerada no prazo"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : considered ? '<span class="absence-flag absence-considered-flag" aria-label="Ausência já considerada no prazo">✓</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
-      <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
+      <td><span class="date-range"><i class="risk-indicator${task.end ? ` risk-${risk}` : ""}"></i>${periodLabel(task)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
       <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
       <td><span class="effort-value">${task.effort ? escapeHtml(Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>

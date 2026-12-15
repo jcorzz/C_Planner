@@ -167,6 +167,7 @@ body.flow-expanded .flow-canvas-wrap { height: calc(100vh - 128px); max-height: 
 .checklist-list .checklist-item:hover .checklist-remove,.checklist-list .checklist-remove:focus-visible { opacity: 1; }
 .checklist-list .checklist-remove:hover { color: #b3382c; }
 .checklist-progress { display: block; margin-top: 2px; color: #6e8175; font-size: 10px; }
+.date-range .date-empty { color: #a0a9a2; font-style: normal; }
 .checkpoint-date { font-weight: 600; }
 .checkpoint-date.checkpoint-soon { color: #b5741c; }
 .checkpoint-date.checkpoint-late { color: #c24b3f; }
