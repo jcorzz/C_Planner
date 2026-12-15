@@ -1631,10 +1631,10 @@ function updateTaskAbsenceWarning() {
   draft.consideredAbsences = consideredAbsenceDraft;
   const all = internal ? taskAbsenceConflictsAll(draft) : [];
   const conflicts = all.filter((conflict) => !isAbsenceConsidered(draft, conflict));
-  warning.textContent = conflicts.length ? `⚠ Ausência no período da atividade: ${conflictText(conflicts)}.` : "";
+  warning.textContent = conflicts.length ? `⚠ Ausência no período da atividade: ${conflictText(conflicts)}. Se já foi considerada, marque na aba Prazos.` : "";
   warning.hidden = !conflicts.length;
   const list = document.querySelector("#task-absence-considered");
-  list.innerHTML = all.map((conflict) => `<label class="absence-considered"><input type="checkbox" data-considered-absence="${escapeHtml(consideredAbsenceKey(conflict))}" ${isAbsenceConsidered(draft, conflict) ? "checked" : ""} /> Já considerada no prazo · ${escapeHtml(conflictText([conflict]))}</label>`).join("");
+  list.innerHTML = all.map((conflict) => `<label class="absence-considered${isAbsenceConsidered(draft, conflict) ? " checked" : ""}"><input type="checkbox" data-considered-absence="${escapeHtml(consideredAbsenceKey(conflict))}" ${isAbsenceConsidered(draft, conflict) ? "checked" : ""} /><span>${isAbsenceConsidered(draft, conflict) ? "" : "⚠ "}${escapeHtml(conflictText([conflict]))} · já considerada no prazo</span></label>`).join("");
   list.hidden = !all.length;
   list.querySelectorAll("[data-considered-absence]").forEach((input) => input.addEventListener("change", () => {
     const conflict = all.find((item) => consideredAbsenceKey(item) === input.dataset.consideredAbsence);
