@@ -63,7 +63,7 @@ const dueFilter = savedTableFilters.due && typeof savedTableFilters.due === "obj
   : { mode: savedTableFilters.until ? "custom" : "", from: "", to: typeof savedTableFilters.until === "string" ? savedTableFilters.until : "" };
 let includeClosedProjects = savedTableFilters.includeClosed === true;
 const visibleStatuses = new Set(Array.isArray(savedTableFilters.statuses) ? savedTableFilters.statuses.filter((status) => statuses.includes(status)) : DEFAULT_VISIBLE_STATUSES);
-const GROUP_LABELS = { none: "Nenhum", person: "Responsável", phase: "Fase", project: "Projeto", workType: "Tipo de trabalho", status: "Status" };
+const GROUP_LABELS = { none: "Nenhum", deadline: "Prazo", person: "Responsável", phase: "Fase", project: "Projeto", workType: "Tipo de trabalho", status: "Status" };
 let groupByMode = Object.hasOwn(GROUP_LABELS, savedTableFilters.group || "") ? savedTableFilters.group : "none";
 // Grupos recolhidos na tabela; voltam todos abertos ao trocar o agrupamento ou reabrir o app.
 const collapsedGroups = new Set();
@@ -762,9 +762,36 @@ function clearFilterField(field) {
   }
 }
 
+// Próxima data a cuidar numa atividade aberta: a mais cedo entre o fim previsto, o próximo item
+// pendente do checklist e, se ainda não foi iniciada, o início previsto. Encerradas não têm.
+function nextActionDate(task) {
+  if (CLOSED_TASK_STATUSES.includes(task.status)) return "";
+  const notStarted = task.status === "Não iniciada" && !task.actualStart;
+  const dates = [task.end, nextCheckpoint(task)?.due, notStarted ? task.start : ""].filter(Boolean);
+  return dates.length ? dates.sort()[0] : "";
+}
+
+// Faixas do agrupamento por prazo, pela próxima data a cuidar.
+const DEADLINE_GROUPS = ["Data vencida", "Esta semana", "Próximas 2 semanas", "Mais adiante", "Sem datas", "Encerradas"];
+function deadlineGroup(task) {
+  if (CLOSED_TASK_STATUSES.includes(task.status)) return "Encerradas";
+  const date = nextActionDate(task);
+  if (!date) return "Sem datas";
+  if (date < todayValue()) return "Data vencida";
+  const sunday = currentWeekRange()[1];
+  if (date <= sunday) return "Esta semana";
+  const limit = new Date(`${sunday}T12:00:00`);
+  limit.setDate(limit.getDate() + 14);
+  return date <= localDateValue(limit) ? "Próximas 2 semanas" : "Mais adiante";
+}
+
+// Padrão: pela próxima data a cuidar (atrasadas primeiro, sem datas e encerradas no fim).
+// Clicar em Período previsto ordena só pelo fim previsto.
 function compareTasks(first, second) {
   const byEnd = (first.end || "9999").localeCompare(second.end || "9999");
-  if (!tableSort) return byEnd;
+  const closedRank = (task) => CLOSED_TASK_STATUSES.includes(task.status) ? 1 : 0;
+  const byNext = closedRank(first) - closedRank(second) || (nextActionDate(first) || "9999").localeCompare(nextActionDate(second) || "9999") || byEnd;
+  if (!tableSort) return byNext;
   const { key, dir } = tableSort;
   let result = 0;
   if (key === "name") result = (first.name || "").localeCompare(second.name || "", "pt-BR");
@@ -773,7 +800,7 @@ function compareTasks(first, second) {
   else if (key === "status") result = statuses.indexOf(first.status) - statuses.indexOf(second.status);
   else if (key === "priority") result = priorities.indexOf(first.priority) - priorities.indexOf(second.priority);
   else if (key === "effort") result = (Number(first.effort) || 0) - (Number(second.effort) || 0);
-  return (dir === "desc" ? -result : result) || byEnd;
+  return (dir === "desc" ? -result : result) || byNext;
 }
 
 function filteredTasks() {
@@ -907,6 +934,8 @@ function buildGroupEntries(filtered) {
         .filter((name) => name && projects.some((project) => project.name === name && projectIds.has(project.id)));
       return (names.length ? names : [task.project || "Sem projeto"]).map((label) => ({ task, label, kind: "project", order: [label] }));
     });
+  } else if (groupByMode === "deadline") {
+    entries = filtered.map((task) => ({ task, label: deadlineGroup(task), kind: "deadline", order: [DEADLINE_GROUPS.indexOf(deadlineGroup(task))] }));
   } else if (groupByMode === "workType") {
     entries = filtered.map((task) => ({ task, label: WORK_TYPES[taskWorkType(task)], kind: "workType", order: [Object.keys(WORK_TYPES).indexOf(taskWorkType(task))] }));
   } else if (groupByMode === "status") {
