@@ -1,5 +1,17 @@
 [
 	{
+		"version": "0.13.0",
+		"date": "2026-12-15",
+		"changes": [
+			"Checkpoints do checklist: na tela Atividades, ao lado do contador do checklist, aparece a data do próximo item pendente, em laranja quando é nesta semana e em vermelho quando está atrasado.",
+			"Os indicadores Vencem esta semana e Atrasadas passam a considerar também os itens pendentes do checklist com data.",
+			"Ausências: atividade sem início previsto só gera aviso quando a pessoa estiver ausente na data de conclusão, mesmo depois de iniciada.",
+			"Ausências: na aba Prazos da atividade, cada ausência em conflito pode ser marcada como já considerada no prazo; o aviso some e volta se as datas da ausência mudarem.",
+			"Pessoas: ausência futura aparece ao lado do nome sem o texto Próxima ausência.",
+			"Relatório PDF: situação do entregável calculada pelas atividades."
+		]
+	},
+	{
 		"version": "0.12.1",
 		"date": "2026-12-15",
 		"changes": [
