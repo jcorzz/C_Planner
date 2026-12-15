@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.14.0",
+		"date": "2026-12-15",
+		"changes": [
+			"Atividades: a lista passa a ser ordenada pela próxima data a cuidar, a mais próxima entre o fim previsto, o próximo item pendente do checklist e, para atividades ainda não iniciadas, o início previsto. Datas vencidas aparecem primeiro e atividades sem datas no fim; clicar em Período previsto ordena só pelo fim previsto.",
+			"Atividades: novo agrupamento Prazo, com os grupos Data vencida, Esta semana, Próximas 2 semanas, Mais adiante e Sem datas.",
+			"Relatório PDF: em atividades executadas por outros times, o responsável mostra o nome do time.",
+			"Novidades: a lista de versões deixa de mostrar a data de cada release."
+		]
+	},
+	{
 		"version": "0.13.1",
 		"date": "2026-12-15",
 		"changes": [
