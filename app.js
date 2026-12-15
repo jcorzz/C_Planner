@@ -278,6 +278,20 @@ function isDeliverableFrozen(deliverable) {
   return !isDeliverableCompleted(deliverable) && getPhaseStatus(project, deliverable?.phase) === "Congelada";
 }
 
+// Situação do entregável calculada pelas atividades (ligações do fluxograma não influenciam).
+// Começou de fato = alguma atividade com início real, em andamento ou concluída; canceladas não contam.
+function deliverableSituation(deliverable) {
+  const project = projects.find((item) => item.id === deliverable?.projectId);
+  if (isDeliverableCompleted(deliverable)) {
+    const date = deliverable.completedAt || project?.completedPhases?.[deliverable.phase];
+    return date ? `Concluído em ${formatCompletionDate(date)}` : "Concluído";
+  }
+  if (isDeliverableFrozen(deliverable)) return "Congelado";
+  const related = tasks.filter((task) => task.status !== "Cancelada" && getTaskDeliverableIds(task).includes(deliverable.id));
+  if (!related.length) return "Sem atividades";
+  return related.some((task) => task.actualStart || task.status === "Em andamento" || task.status === "Concluída") ? "Em andamento" : "Não iniciado";
+}
+
 function countOpenTasks(deliverableIds) {
   const ids = new Set(deliverableIds);
   return tasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status) && getTaskDeliverableIds(task).some((id) => ids.has(id))).length;
@@ -347,8 +361,7 @@ function buildProjectReportHtml(project) {
   // Melhoria: sem fases (nem backlog), com produto
   const improvement = isImprovement(project);
   const deliverableRows = projectDeliverables.map((item) => {
-    const done = isDeliverableCompleted(item);
-    return `<tr><td>${escapeHtml(item.name)}</td>${improvement ? "" : `<td>${escapeHtml(item.phase)}</td>`}<td>${done ? `Concluído em ${fmtDate(item.completedAt || project.completedPhases?.[item.phase])}` : "Em andamento"}</td></tr>`;
+    return `<tr><td>${escapeHtml(item.name)}</td>${improvement ? "" : `<td>${escapeHtml(item.phase)}</td>`}<td>${escapeHtml(deliverableSituation(item))}</td></tr>`;
   }).join("") || `<tr><td colspan="${improvement ? 2 : 3}">Nenhum entregável cadastrado.</td></tr>`;
   const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
@@ -378,9 +391,10 @@ function buildProjectReportHtml(project) {
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
   const otherTasks = pendingTasks.filter((task) => !getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)));
   const planGroups = projectDeliverables.map((item) => {
-    const done = isDeliverableCompleted(item);
+    const situation = deliverableSituation(item);
     const groupTasks = pendingTasks.filter((task) => getTaskDeliverableIds(task).includes(item.id));
-    return planGroup(`Entregável: ${item.name}`, done ? `Concluído em ${fmtDate(item.completedAt || project.completedPhases?.[item.phase])}` : "Pendente", groupTasks, done && !groupTasks.length ? "" : "Nenhuma atividade pendente.");
+    const quiet = isDeliverableCompleted(item) || situation === "Sem atividades";
+    return planGroup(`Entregável: ${item.name}`, situation, groupTasks, quiet && !groupTasks.length ? "" : "Nenhuma atividade pendente.");
   }).join("") + (otherTasks.length ? planGroup("Outras atividades", "", otherTasks) : "");
   const actionPlanHtml = `<h2>Plano de ação</h2><table class="plan"><thead><tr><th>Atividade</th><th>Responsável</th><th>Situação</th><th>Início</th><th>Término previsto</th></tr></thead>${planGroups || '<tbody><tr><td colspan="5">Nenhum entregável cadastrado.</td></tr></tbody>'}</table>`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(project.name)}</title><style>
