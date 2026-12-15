@@ -1620,7 +1620,7 @@ function personAbsenceStatus(person) {
   const current = upcoming.find((absence) => absence.start <= today);
   const state = current && (current.type === "Folga" ? "De folga" : current.type === "Férias" ? "Em férias" : "Ausente");
   if (current) return { current: true, text: absenceEnd(current) === today ? `${state} hoje` : `${state} até ${shortDateLabel(absenceEnd(current))}` };
-  return upcoming[0] ? { current: false, text: `Próxima ausência: ${absenceLabel(upcoming[0])}` } : null;
+  return upcoming[0] ? { current: false, text: absenceLabel(upcoming[0]) } : null;
 }
 
 function openAbsenceDialog(personId) {
