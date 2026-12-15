@@ -365,7 +365,9 @@ function buildProjectReportHtml(project) {
   }).join("") || `<tr><td colspan="${improvement ? 2 : 3}">Nenhum entregável cadastrado.</td></tr>`;
   const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
-  const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || "—")}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
+  // Responsável no relatório: time externo mostra os times; meu time mostra as pessoas
+  const reportResponsible = (task) => (task.executionType === "external" ? getTaskTeamNames(task) : task.people || []).join(", ") || "—";
+  const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
   // Melhoria: plano de ação agrupado por entregável (pendentes: em andamento, bloqueadas e não iniciadas)
   // Ordem do fluxograma: cada atividade vem depois das que a antecedem nas ligações (paralelas na mesma etapa)
   const pendingStatuses = ["Em andamento", "Bloqueada", "Não iniciada"];
@@ -386,7 +388,7 @@ function buildProjectReportHtml(project) {
   const pendingTasks = planTasks
     .filter((task) => pendingStatuses.includes(task.status))
     .sort((a, b) => flowRank.get(`task:${a.id}`) - flowRank.get(`task:${b.id}`) || String(a.actualStart || a.start || "9999").localeCompare(String(b.actualStart || b.start || "9999")));
-  const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml((task.people || []).join(", ") || getTaskTeamNames(task).join(", ") || "—")}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
+  const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
   const planGroup = (title, status, groupTasks, emptyText) => `<tbody><tr class="group-row"><th colspan="4">${escapeHtml(title)}</th><th>${escapeHtml(status)}</th></tr>${groupTasks.map(pendingTaskRow).join("") || (emptyText ? `<tr><td colspan="5" class="muted">${emptyText}</td></tr>` : "")}</tbody>`;
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
   const otherTasks = pendingTasks.filter((task) => !getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)));
