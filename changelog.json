@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.12.0",
+		"date": "2026-12-15",
+		"changes": [
+			"Ausências: na tela Pessoas, botão Ausências para cadastrar férias, folgas e outras ausências de cada pessoa, e situação ao lado do nome (ausente hoje ou próxima ausência).",
+			"Alocação considerando ausências: aviso no formulário da atividade e nas sugestões de pessoas, destaque ⚠ e filtro rápido Conflito com ausência na tela Atividades, e notificação antes de ausências com atividades pendentes.",
+			"Relatório PDF da melhoria: o plano de ação segue a ordem do fluxograma, com as atividades em paralelo na mesma etapa.",
+			"Pessoas: botões das ações alinhados entre as linhas.",
+			"Segurança: o app passa a usar o Electron 45, e as dependências usadas para gerar o instalador foram atualizadas."
+		]
+	},
+	{
 		"version": "0.11.2",
 		"date": "2026-12-14",
 		"changes": [
