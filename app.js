@@ -1677,8 +1677,14 @@ function registryRow(item, kind, relatedTasks, details) {
   const removeButton = relatedTasks.length ? "" : `<button class="button button-secondary action-button team-delete-button" data-registry-remove="${kind}" data-id="${id}">Remover</button>`;
   const absence = kind === "person" && active ? personAbsenceStatus(item) : null;
   const absenceBadge = absence ? ` <span class="absence-badge${absence.current ? " current" : ""}">${escapeHtml(absence.text)}</span>` : "";
-  const absenceButton = kind === "person" ? `<button class="button button-secondary action-button" data-person-absences="${id}">Ausências</button>` : "";
-  return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(item.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}${absenceBadge}</strong><small>${summary}</small></div><div class="secondary-row-actions">${absenceButton}<button class="button button-secondary action-button" data-registry-edit="${kind}" data-id="${id}">Editar</button>${toggleButton}${removeButton}</div></div>`;
+  const editButton = `<button class="button button-secondary action-button" data-registry-edit="${kind}" data-id="${id}">Editar</button>`;
+  // Pessoas: três posições fixas para os botões ficarem alinhados entre as linhas
+  // (Ausências ou Remover de inativa · Editar · Inativar, Reativar ou Remover).
+  const slot = (html) => html || '<span class="action-slot" aria-hidden="true"></span>';
+  const actions = kind === "person"
+    ? [slot(active ? `<button class="button button-secondary action-button" data-person-absences="${id}">Ausências</button>` : toggleButton && removeButton ? removeButton : ""), editButton, slot(toggleButton || removeButton)].join("")
+    : `${editButton}${toggleButton}${removeButton}`;
+  return `<div class="secondary-row${active ? "" : " registry-inactive"}"><div><strong>${escapeHtml(item.name)}${active ? "" : ' <span class="registry-inactive-badge">Inativo</span>'}${absenceBadge}</strong><small>${summary}</small></div><div class="secondary-row-actions">${actions}</div></div>`;
 }
 
 function renderPeopleView(target) {

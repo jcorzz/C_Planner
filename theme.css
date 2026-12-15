@@ -521,3 +521,5 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .absence-note { color: #87938a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .absence-add { display: grid; grid-template-columns: 100px 140px 140px 1fr auto; align-items: end; gap: 8px; margin-top: 10px; }
 .absence-dialog .link-button { border: 0; background: none; color: #17677a; font: inherit; font-size: 11px; cursor: pointer; padding: 0; }
+#people-view .secondary-row-actions .action-button, #people-view .action-slot { width: 72px; justify-content: center; text-align: center; }
+#people-view .action-slot { display: block; }
