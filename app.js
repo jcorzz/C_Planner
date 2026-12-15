@@ -628,14 +628,45 @@ function currentWeekRange() {
   return [localDateValue(monday), localDateValue(sunday)];
 }
 
+// Vence nesta semana: o fim previsto ou algum item pendente do checklist (checkpoint).
 function dueThisWeek(task) {
-  if (CLOSED_TASK_STATUSES.includes(task.status) || !task.end) return false;
+  if (CLOSED_TASK_STATUSES.includes(task.status)) return false;
   const [monday, sunday] = currentWeekRange();
-  return task.end >= monday && task.end <= sunday;
+  const inWeek = (date) => date && date >= monday && date <= sunday;
+  return inWeek(task.end) || pendingCheckpoints(task).some((item) => inWeek(item.due));
+}
+
+// ===== Checkpoints: itens pendentes do checklist com data, em atividades abertas =====
+function pendingCheckpoints(task) {
+  if (CLOSED_TASK_STATUSES.includes(task.status)) return [];
+  return (task.checklist || []).filter((item) => item.due && !item.done).sort((a, b) => a.due.localeCompare(b.due));
+}
+
+const nextCheckpoint = (task) => pendingCheckpoints(task)[0] || null;
+
+// Atrasado se já passou; próximo se cai nesta semana ou dentro da antecedência de aviso das atividades.
+function checkpointRisk(item) {
+  const distance = dateDistance(item.due);
+  if (distance < 0) return "late";
+  return item.due <= currentWeekRange()[1] || distance <= dueSoonDays() ? "soon" : "ok";
+}
+
+const hasLateCheckpoint = (task) => pendingCheckpoints(task).some((item) => checkpointRisk(item) === "late");
+
+// Atrasada: prazo final vencido ou checkpoint do checklist vencido.
+const isLateTask = (task) => riskFor(task) === "late" || hasLateCheckpoint(task);
+
+function renderNextCheckpoint(task) {
+  const item = nextCheckpoint(task);
+  if (!item) return "";
+  const risk = checkpointRisk(item);
+  const distance = dateDistance(item.due);
+  const when = risk === "late" ? " · atrasado" : distance === 0 ? " · hoje" : distance === 1 ? " · amanhã" : "";
+  return `<span class="checkpoint-line checkpoint-${risk}" title="${risk === "late" ? "Checkpoint atrasado" : "Próximo checkpoint"} do checklist: ${escapeHtml(item.text)} (${escapeHtml(shortDateLabel(item.due))})"><span class="checkpoint-when">☑ ${escapeHtml(dateLabel(item.due))}${when}</span><span class="checkpoint-text">${escapeHtml(item.text)}</span></span>`;
 }
 
 function matchesQuickFilter(task, filter) {
-  if (filter === "late") return riskFor(task) === "late";
+  if (filter === "late") return isLateTask(task);
   if (filter === "week") return dueThisWeek(task);
   if (filter === "blocked") return task.status === "Bloqueada";
   if (filter === "handoff") return hasPendingHandoff(task);
@@ -960,7 +991,7 @@ function renderMetrics() {
   const visibleProjectIds = tableProjectIds();
   const projectIds = new Set(base.flatMap((task) => [projects.find((project) => project.name === task.project)?.id, ...(task.projectLinks || [])]).filter((id) => visibleProjectIds.has(id)));
   const inProgress = base.filter((task) => task.status === "Em andamento").length;
-  const late = base.filter((task) => riskFor(task) === "late").length;
+  const late = base.filter(isLateTask).length;
   const week = base.filter(dueThisWeek).length;
   const completed = base.filter((task) => task.status === "Concluída").length;
   const items = [
@@ -1200,7 +1231,7 @@ function renderTable() {
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); const considered = !away && consideredAbsencesFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : considered ? ` title="${escapeHtml(considered)} já considerada no prazo"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : considered ? '<span class="absence-flag absence-considered-flag" aria-label="Ausência já considerada no prazo">✓</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
-      <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
+      <td><span class="date-range"><i class="risk-indicator risk-${risk}"></i>${dateLabel(task.start)} — ${dateLabel(task.end)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span>${renderNextCheckpoint(task)}</td>
       <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
       <td><span class="effort-value">${task.effort ? escapeHtml(Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
