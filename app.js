@@ -313,7 +313,7 @@ function logTaskStatusHistory(task, previousStatus) {
   else if (previousStatus === "Concluída") action = "Reaberta";
   if (!action) return;
   const linkedIds = new Set([...(task.projectLinks || []), ...projects.filter((project) => project.name === task.project).map((project) => project.id)]);
-  linkedIds.forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, action, note: action === "Reaberta" ? `Status: ${task.status}` : "" }]));
+  linkedIds.forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, taskId: task.id, action, note: action === "Reaberta" ? `Status: ${task.status}` : "" }]));
 }
 
 function renderProjectHistory() {
@@ -363,11 +363,21 @@ function buildProjectReportHtml(project) {
   const deliverableRows = projectDeliverables.map((item) => {
     return `<tr><td>${escapeHtml(item.name)}</td>${improvement ? "" : `<td>${escapeHtml(item.phase)}</td>`}<td>${escapeHtml(deliverableSituation(item))}</td></tr>`;
   }).join("") || `<tr><td colspan="${improvement ? 2 : 3}">Nenhum entregável cadastrado.</td></tr>`;
-  const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
+  // Selo "Não planejada" ao lado do nome da atividade.
+  const unplannedTag = (task) => task && taskWorkType(task) === "unplanned" ? ' <span class="tag">Não planejada</span>' : "";
+  const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id));
+  // Linha de atividade no histórico: pela atividade gravada; nos registros antigos, só pelo nome se ele for único no projeto.
+  const historyTask = (entry) => {
+    if (entry.kind !== "Atividade") return null;
+    if (entry.taskId) return tasks.find((task) => task.id === entry.taskId) || null;
+    const sameName = projectTasks.filter((task) => task.name === entry.name);
+    return sameName.length === 1 ? sameName[0] : null;
+  };
+  const historyRows = [...(project.history || [])].reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}${unplannedTag(historyTask(entry))}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || '<tr><td colspan="4">Nenhum registro.</td></tr>';
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   // Responsável no relatório: time externo mostra os times; meu time mostra as pessoas
   const reportResponsible = (task) => (task.executionType === "external" ? getTaskTeamNames(task) : task.people || []).join(", ") || "—";
-  const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
+  const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}${unplannedTag(task)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
   // Melhoria: plano de ação agrupado por entregável (pendentes: em andamento, bloqueadas e não iniciadas)
   // Ordem do fluxograma: cada atividade vem depois das que a antecedem nas ligações (paralelas na mesma etapa)
   const pendingStatuses = ["Em andamento", "Bloqueada", "Não iniciada"];
@@ -388,7 +398,7 @@ function buildProjectReportHtml(project) {
   const pendingTasks = planTasks
     .filter((task) => pendingStatuses.includes(task.status))
     .sort((a, b) => flowRank.get(`task:${a.id}`) - flowRank.get(`task:${b.id}`) || String(a.actualStart || a.start || "9999").localeCompare(String(b.actualStart || b.start || "9999")));
-  const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
+  const pendingTaskRow = (task) => `<tr><td>${escapeHtml(task.name)}${unplannedTag(task)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.status === "Não iniciada" ? task.start : task.actualStart || task.start)}</td><td>${fmtDate(task.end)}</td></tr>`;
   const planGroup = (title, status, groupTasks, emptyText) => `<tbody><tr class="group-row"><th colspan="4">${escapeHtml(title)}</th><th>${escapeHtml(status)}</th></tr>${groupTasks.map(pendingTaskRow).join("") || (emptyText ? `<tr><td colspan="5" class="muted">${emptyText}</td></tr>` : "")}</tbody>`;
   const projectDeliverableIds = new Set(projectDeliverables.map((item) => item.id));
   const otherTasks = pendingTasks.filter((task) => !getTaskDeliverableIds(task).some((id) => projectDeliverableIds.has(id)));
@@ -407,6 +417,7 @@ function buildProjectReportHtml(project) {
     thead th{background:#eef4f1}.info th{width:28%;background:#f5f8f5}.desc{white-space:pre-wrap}
     tr{page-break-inside:avoid}
     .plan .group-row th{background:#e3efe9;color:#17677a}.muted{color:#6e8175;font-style:italic}
+    .tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e3b26b;border-radius:8px;color:#9a5d12;background:#fdf3e3;font-size:9px;font-weight:600;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .brand-header{display:flex;align-items:center;gap:10px;background:#20694b;color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .brand-header strong{font-size:15px;letter-spacing:.3px}.brand-header span{margin-left:auto;font-size:11px;opacity:.85}
     .brand-footer{position:fixed;left:0;right:0;bottom:0;text-align:center;color:#6e8175;font-size:10px;border-top:1px solid #d8e2dc;padding-top:6px;background:#fff}
