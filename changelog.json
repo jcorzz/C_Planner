@@ -1,5 +1,12 @@
 [
 	{
+		"version": "0.14.1",
+		"date": "2026-12-17",
+		"changes": [
+			"Relatório PDF: atividades do tipo Não planejada ganham um selo ao lado do nome em Atividades em andamento, no Plano de ação e nas conclusões do Histórico."
+		]
+	},
+	{
 		"version": "0.14.0",
 		"date": "2026-12-15",
 		"changes": [
