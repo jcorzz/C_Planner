@@ -563,6 +563,103 @@ function taskProductIds(task) {
 }
 
 // Só a não planejada ganha marca ao lado do nome; o tipo por extenso fica na coluna Projeto / Entregável.
+// ===== Repetição: só Sustentação interna; ao concluir, cria a próxima ocorrência =====
+const WEEKDAY_NAMES = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const dateValueAt = (value) => new Date(`${value}T12:00:00`);
+function addDaysToValue(value, days) {
+  const date = dateValueAt(value);
+  date.setDate(date.getDate() + days);
+  return localDateValue(date);
+}
+
+function normalizeRecurrence(recurrence) {
+  if (!recurrence) return null;
+  if (recurrence.type === "weekly" && recurrence.weekday >= 0 && recurrence.weekday <= 6) return { type: "weekly", weekday: Number(recurrence.weekday) };
+  if (recurrence.type === "monthly" && recurrence.day >= 1 && recurrence.day <= 31) return { type: "monthly", day: Number(recurrence.day) };
+  if (recurrence.type === "monthlyLast") return { type: "monthlyLast" };
+  if (recurrence.type === "everyDays" && recurrence.days >= 1) return { type: "everyDays", days: Math.round(Number(recurrence.days)) };
+  return null;
+}
+
+const taskRecurrence = (task) => taskWorkType(task) === "support" ? normalizeRecurrence(task.recurrence) : null;
+
+function recurrenceLabel(recurrence, long = false) {
+  if (recurrence.type === "weekly") return long ? `Semanal, toda ${WEEKDAY_NAMES[recurrence.weekday]}` : "Semanal";
+  if (recurrence.type === "monthly") return long ? `Mensal, no dia ${recurrence.day}` : "Mensal";
+  if (recurrence.type === "monthlyLast") return long ? "Mensal, no último dia do mês" : "Mensal";
+  return recurrence.days === 1 ? "Diária" : `A cada ${recurrence.days} dias`;
+}
+
+// Próxima data depois de "end": mesmo dia da semana, mesmo dia do mês (ou o último, nos meses mais curtos) ou N dias depois.
+function nextRecurrenceDate(end, recurrence) {
+  const date = dateValueAt(end);
+  if (recurrence.type === "weekly") return addDaysToValue(end, (recurrence.weekday - date.getDay() + 7) % 7 || 7);
+  if (recurrence.type === "everyDays") return addDaysToValue(end, recurrence.days);
+  const inMonth = (year, month) => {
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    return localDateValue(new Date(year, month, recurrence.type === "monthlyLast" ? lastDay : Math.min(recurrence.day, lastDay), 12));
+  };
+  const sameMonth = inMonth(date.getFullYear(), date.getMonth());
+  return sameMonth > end ? sameMonth : inMonth(date.getFullYear(), date.getMonth() + 1);
+}
+
+// Concluída agora e com repetição: a concluída deixa de repetir e nasce a próxima, "Não iniciada".
+function createNextOccurrence(task, previousStatus) {
+  const recurrence = task ? taskRecurrence(task) : null;
+  if (!recurrence || task.status !== "Concluída" || previousStatus === "Concluída" || !task.end) return null;
+  const end = nextRecurrenceDate(task.end, recurrence);
+  const shift = Math.round((dateValueAt(end) - dateValueAt(task.end)) / 86400000);
+  const shifted = (value) => value ? addDaysToValue(value, shift) : "";
+  const next = {
+    ...task,
+    id: crypto.randomUUID(),
+    status: "Não iniciada",
+    start: shifted(task.start),
+    end,
+    actualStart: "",
+    actualEnd: "",
+    replans: [],
+    consideredAbsences: [],
+    checklist: (task.checklist || []).map((item) => ({ ...item, id: crypto.randomUUID(), done: false, due: shifted(item.due) })),
+    recurrence,
+  };
+  tasks = [...tasks.map((item) => item.id === task.id ? { ...item, recurrence: null } : item), next];
+  return next;
+}
+
+function renderRecurrenceMark(task) {
+  const recurrence = taskRecurrence(task);
+  return recurrence ? `<span class="recurrence-mark" title="Repete: ${escapeHtml(recurrenceLabel(recurrence, true))}">↻ ${escapeHtml(recurrenceLabel(recurrence))}</span>` : "";
+}
+
+function updateTaskRecurrenceFields() {
+  const support = document.querySelector("#task-work-type").value === "support";
+  const type = document.querySelector("#task-recurrence").value;
+  document.querySelector("#task-recurrence-field").classList.toggle("hidden", !support);
+  document.querySelector("#task-recurrence-weekday-field").hidden = type !== "weekly";
+  document.querySelector("#task-recurrence-day-field").hidden = type !== "monthly";
+  document.querySelector("#task-recurrence-days-field").hidden = type !== "everyDays";
+}
+
+function fillTaskRecurrence(task) {
+  const recurrence = task ? taskRecurrence(task) : null;
+  document.querySelector("#task-recurrence").value = recurrence?.type || "";
+  document.querySelector("#task-recurrence-weekday").value = String(recurrence?.weekday ?? 1);
+  document.querySelector("#task-recurrence-day").value = String(recurrence?.day ?? 1);
+  document.querySelector("#task-recurrence-days").value = String(recurrence?.days ?? 7);
+  updateTaskRecurrenceFields();
+}
+
+function readTaskRecurrence() {
+  const type = document.querySelector("#task-recurrence").value;
+  return normalizeRecurrence({
+    type,
+    weekday: Number(document.querySelector("#task-recurrence-weekday").value),
+    day: Number(document.querySelector("#task-recurrence-day").value),
+    days: Number(document.querySelector("#task-recurrence-days").value),
+  });
+}
+
 function renderWorkTypeMark(task) {
   return taskWorkType(task) === "unplanned" ? '<span class="work-type-dot" title="Não planejada" aria-label="Não planejada" role="img"></span>' : "";
 }
@@ -1272,7 +1369,7 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? dueSoonLabel(dateDistance(task.end)) : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderHandoffWarning(task)}</span>${renderLinkedUnplanned(task)}${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}${renderNextCheckpoint(task)}</small>` : ""}</td>
+      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderRecurrenceMark(task)}${renderHandoffWarning(task)}</span>${renderLinkedUnplanned(task)}${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}${renderNextCheckpoint(task)}</small>` : ""}</td>
       <td>${projectWork
         ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || (taskWorkType(task) === "improvement" ? "Melhoria de produto" : "Sem entregável")}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
         : projectLabel
@@ -2902,6 +2999,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#task-status").value = task?.status || "Não iniciada";
   document.querySelector("#task-priority").value = task?.priority || "Normal";
   document.querySelector("#task-effort").value = task?.effort || "";
+  fillTaskRecurrence(task);
   document.querySelector("#task-actual-end").value = task?.actualEnd || "";
   document.querySelector("#task-description").value = task?.description || "";
   const origin = task?.workflowOrigin;
@@ -3314,6 +3412,7 @@ function handleTaskSave(event) {
     description: document.querySelector("#task-description").value.trim(),
     replans: oldTask?.replans || [],
     relatedTaskId: relatedItem && relatedDraft.kind === "task" ? relatedDraft.id : "",
+    recurrence: workType === "support" ? readTaskRecurrence() : null,
     consideredAbsences: [],
     checklist: readChecklist(),
     ...(oldTask?.workflowOrigin ? { workflowOrigin: oldTask.workflowOrigin } : {}),
@@ -3324,6 +3423,14 @@ function handleTaskSave(event) {
     showTaskError("A data de término precisa ser igual ou posterior à data de início.", "schedule", "#task-end");
     return;
   }
+  if (document.querySelector("#task-recurrence").value && workType === "support" && !task.recurrence) {
+    showTaskError("Revise a repetição: informe o dia ou o intervalo em dias.", "schedule", "#task-recurrence");
+    return;
+  }
+  if (task.recurrence && !task.end) {
+    showTaskError("Informe o fim previsto: é a data que se repete.", "schedule", "#task-end");
+    return;
+  }
   if (oldTask && (oldTask.start !== task.start || oldTask.end !== task.end)) {
     task.replans.push({ oldStart: oldTask.start, oldEnd: oldTask.end, newStart: task.start, newEnd: task.end, changedAt: new Date().toISOString(), reason: "" });
   }
@@ -3331,7 +3438,10 @@ function handleTaskSave(event) {
     // Fora do fluxograma: sem ligações nem posição.
     tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
     logTaskStatusHistory(task, oldTask ? oldTask.status : "");
-    return finishTaskSave(oldTask);
+    const nextOccurrence = createNextOccurrence(task, oldTask ? oldTask.status : "");
+    finishTaskSave(oldTask);
+    if (nextOccurrence) showToast(`Próxima ocorrência criada para ${shortDateLabel(nextOccurrence.end)}.`);
+    return;
   }
   const taskNodeId = `task:${task.id}`;
   const sourceId = oldTask ? taskNodeId : pendingFlowCreation?.sourceId || `project:${project.id}`;
@@ -3467,11 +3577,13 @@ function handleQuickTaskStatusChange(id, status) {
     actualEnd: status === "Concluída" ? (item.actualEnd || new Date().toISOString().slice(0, 10)) : "",
   } : item);
   logTaskStatusHistory(tasks.find((item) => item.id === id), previousStatus);
+  const nextOccurrence = createNextOccurrence(tasks.find((item) => item.id === id), previousStatus);
   saveAll();
   renderMetrics();
   renderTable();
   renderFlowchart();
-  showToast("Status da atividade atualizado.");
+  showToast(nextOccurrence ? `Status atualizado. Próxima ocorrência criada para ${shortDateLabel(nextOccurrence.end)}.` : "Status da atividade atualizado.");
+  return nextOccurrence;
 }
 
 function currentDialogProject() {
@@ -5016,8 +5128,10 @@ document.querySelector("#task-project").addEventListener("change", (event) => {
   document.querySelector(selector).addEventListener("input", updateTaskAbsenceWarning);
   document.querySelector(selector).addEventListener("change", updateTaskAbsenceWarning);
 });
+document.querySelector("#task-recurrence").addEventListener("change", updateTaskRecurrenceFields);
 document.querySelector("#task-work-type").addEventListener("change", () => {
   updateTaskWorkTypeFields();
+  updateTaskRecurrenceFields();
   applyImprovementOwnerDefault();
 });
 document.querySelectorAll("[data-close-dialog], [data-cancel-dialog]").forEach((button) => {
@@ -5071,10 +5185,9 @@ filterPopoverElement.addEventListener("click", (event) => {
   if (inlineOption && filterPopover?.field === "inline") {
     const { kind, taskId } = filterPopover;
     closeFilterPopover();
-    if (kind === "status") handleQuickTaskStatusChange(taskId, inlineOption.dataset.inlineValue);
-    else handleQuickTaskPriorityChange(taskId, inlineOption.dataset.inlineValue);
+    const nextOccurrence = kind === "status" ? handleQuickTaskStatusChange(taskId, inlineOption.dataset.inlineValue) : handleQuickTaskPriorityChange(taskId, inlineOption.dataset.inlineValue);
     // Avisa quando a atividade some da tabela por não atender mais aos filtros.
-    if (!filteredTasks().some((task) => task.id === taskId)) showToast(`${kind === "status" ? "Status atualizado" : "Prioridade atualizada"}. A atividade não aparece no filtro atual.`);
+    if (!filteredTasks().some((task) => task.id === taskId)) showToast(`${kind === "status" ? "Status atualizado" : "Prioridade atualizada"}. A atividade não aparece no filtro atual.${nextOccurrence ? ` Próxima ocorrência criada para ${shortDateLabel(nextOccurrence.end)}.` : ""}`);
     return;
   }
   const groupOption = event.target.closest("[data-group-value]");
