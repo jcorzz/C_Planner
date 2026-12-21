@@ -1272,12 +1272,14 @@ function renderTable() {
     const riskLabel = risk === "late" ? "Atrasada" : risk === "soon" ? dueSoonLabel(dateDistance(task.end)) : "";
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderHandoffWarning(task)}</span>${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}${renderNextCheckpoint(task)}</small>` : ""}</td>
+      <td class="task-name-cell"><span class="task-name-line"><span class="task-name" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>${renderWorkTypeMark(task)}${renderHandoffWarning(task)}</span>${renderLinkedUnplanned(task)}${(task.checklist || []).length ? `<small class="checklist-progress" title="Itens do checklist concluídos">☑ ${task.checklist.filter((item) => item.done).length}/${task.checklist.length}${renderNextCheckpoint(task)}</small>` : ""}</td>
       <td>${projectWork
         ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${deliverableLabels || (taskWorkType(task) === "improvement" ? "Melhoria de produto" : "Sem entregável")}${getTaskDeliverableIds(task).length > 1 || (task.projectLinks || []).length ? '<span class="shared-label">Compartilhado</span>' : ""}</span>`
         : projectLabel
           ? `<span class="project-name" title="${escapeHtml(projectLabel)}">${escapeHtml(projectLabel)}</span><span class="deliverable-name">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`
-          : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
+          : relatedSupportTask(task)
+            ? `<span class="project-name" title="Relacionada a: ${escapeHtml(relatedSupportTask(task).name)}">Relacionada a: ${escapeHtml(relatedSupportTask(task).name)}</span><span class="deliverable-name">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`
+            : `<span class="project-name work-type-label">${escapeHtml(WORK_TYPES[taskWorkType(task)])}</span>`}</td>
       <td><div class="phase-chip-list">${taskPhases.map((phase) => `<span class="phase-chip" title="${escapeHtml(phase)}">${escapeHtml(phase)}</span>`).join("") || "—"}</div></td>
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); const considered = !away && consideredAbsencesFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : considered ? ` title="${escapeHtml(considered)} já considerada no prazo"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : considered ? '<span class="absence-flag absence-considered-flag" aria-label="Ausência já considerada no prazo">✓</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
@@ -2868,6 +2870,7 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   const task = tasks.find((item) => item.id === id);
   const taskProjectName = task?.project || defaultProject;
   const initialDeliverableId = task?.deliverableId || defaultDeliverableId;
+  relatedDraft = task?.relatedTaskId ? { kind: "task", id: task.relatedTaskId } : task && taskWorkType(task) === "unplanned" && task.project ? { kind: "plan", name: task.project } : null;
   elements.form.reset();
   setTaskDialogMode("task");
   document.querySelector("#checklist-list").replaceChildren();
@@ -2920,7 +2923,11 @@ function updateTaskWorkTypeFields() {
   const type = document.querySelector("#task-work-type").value;
   const projectSelect = document.querySelector("#task-project");
   const planned = type === "project" || type === "improvement";
-  document.querySelector("#task-project-field").classList.toggle("hidden", type === "support");
+  // Não planejada: o vínculo é escolhido pela busca (projeto, melhoria ou atividade interna).
+  document.querySelector("#task-project-field").classList.toggle("hidden", type === "support" || type === "unplanned");
+  document.querySelector("#task-related-field").classList.toggle("hidden", type !== "unplanned");
+  if (type === "unplanned" && !relatedDraft && projectSelect.value) relatedDraft = { kind: "plan", name: projectSelect.value };
+  renderRelatedField();
   document.querySelector("#task-deliverable-field").classList.toggle("hidden", !planned);
   document.querySelector("#task-project-label").innerHTML = type === "project" ? "Projeto <b>*</b>" : type === "improvement" ? "Melhoria <b>*</b>" : "Relacionada a (opcional)";
   projectSelect.required = taskDialogMode !== "workflow" && planned;
@@ -3064,6 +3071,100 @@ async function handleTaskTeamToggle(event) {
   updateTaskExecutionFields();
 }
 
+// ===== "Relacionada a" da atividade não planejada: busca entre projetos, melhorias e atividades internas abertas =====
+let relatedDraft = null; // { kind: "plan", name } ou { kind: "task", id }
+const RELATED_SUGGESTION_LIMIT = 8;
+
+// Atividade de Sustentação interna vinculada (mesmo concluída); some se ela foi excluída.
+function relatedSupportTask(task) {
+  return task?.relatedTaskId ? tasks.find((item) => item.id === task.relatedTaskId && taskWorkType(item) === "support") || null : null;
+}
+
+// Não planejadas ligadas a uma atividade de Sustentação interna.
+const linkedUnplannedTasks = (task) => tasks.filter((item) => item.relatedTaskId === task.id && taskWorkType(item) === "unplanned");
+
+function relatedDraftItem() {
+  if (relatedDraft?.kind === "task") {
+    const task = tasks.find((item) => item.id === relatedDraft.id);
+    return task ? { type: "Atividade interna", label: task.name } : null;
+  }
+  if (relatedDraft?.kind === "plan") {
+    const project = projects.find((item) => item.name === relatedDraft.name);
+    return project ? { type: isImprovement(project) ? "Melhoria" : "Projeto", label: project.name } : null;
+  }
+  return null;
+}
+
+// Sem busca: atividades internas em andamento primeiro, depois as demais abertas e os planos ativos.
+function relatedCandidates(query) {
+  const search = normalizeSearchText(query.trim());
+  const currentId = document.querySelector("#task-id").value;
+  const statusRank = { "Em andamento": 0, Bloqueada: 1, "Não iniciada": 2 };
+  const internal = tasks
+    .filter((task) => task.id !== currentId && taskWorkType(task) === "support" && !CLOSED_TASK_STATUSES.includes(task.status))
+    .map((task) => ({ kind: "task", id: task.id, type: "Atividade interna", label: task.name, rank: statusRank[task.status] ?? 3 }));
+  const plans = projects
+    .filter((project) => project.status !== "Encerrado")
+    .map((project) => ({ kind: "plan", name: project.name, type: isImprovement(project) ? "Melhoria" : "Projeto", label: project.name, rank: isImprovement(project) ? 5 : 4 }));
+  const matches = [...internal, ...plans]
+    .filter((item) => !search || normalizeSearchText(item.label).includes(search))
+    .sort((first, second) => first.rank - second.rank || first.label.localeCompare(second.label, "pt-BR"));
+  return search ? matches : matches.slice(0, RELATED_SUGGESTION_LIMIT);
+}
+
+function renderRelatedField() {
+  const item = relatedDraftItem();
+  if (!item) relatedDraft = null;
+  const chip = document.querySelector("#task-related-chip");
+  const input = document.querySelector("#task-related-search");
+  chip.hidden = !item;
+  input.hidden = Boolean(item);
+  chip.innerHTML = item ? `<span class="related-chip-type">${escapeHtml(item.type)}</span><span class="related-chip-label" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span><button type="button" class="related-chip-remove" aria-label="Remover vínculo" title="Remover vínculo">×</button>` : "";
+  chip.querySelector(".related-chip-remove")?.addEventListener("click", () => {
+    relatedDraft = null;
+    input.value = "";
+    renderRelatedField();
+    input.focus();
+  });
+}
+
+function renderLinkedUnplanned(task) {
+  if (taskWorkType(task) !== "support") return "";
+  const linked = linkedUnplannedTasks(task);
+  if (!linked.length) return "";
+  return `<small class="linked-unplanned" title="Não planejadas ligadas: ${escapeHtml(linked.map((item) => item.name).join(", "))}">↳ ${linked.length} ${linked.length === 1 ? "não planejada ligada" : "não planejadas ligadas"}</small>`;
+}
+
+function closeRelatedSuggestions() {
+  const suggestions = document.querySelector("#related-suggestions");
+  suggestions.hidden = true;
+  suggestions.replaceChildren();
+  document.querySelector("#task-related-search").setAttribute("aria-expanded", "false");
+}
+
+function updateRelatedSuggestions() {
+  const input = document.querySelector("#task-related-search");
+  const suggestions = document.querySelector("#related-suggestions");
+  const matches = relatedCandidates(input.value);
+  suggestions.replaceChildren(...(matches.length ? matches.map((item) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "people-suggestion related-suggestion";
+    option.setAttribute("role", "option");
+    option.innerHTML = `<span class="related-chip-type">${escapeHtml(item.type)}</span>${escapeHtml(item.label)}`;
+    option.addEventListener("pointerdown", (event) => event.preventDefault());
+    option.addEventListener("click", () => {
+      relatedDraft = item.kind === "task" ? { kind: "task", id: item.id } : { kind: "plan", name: item.name };
+      input.value = "";
+      closeRelatedSuggestions();
+      renderRelatedField();
+    });
+    return option;
+  }) : [Object.assign(document.createElement("div"), { className: "related-empty", textContent: "Nada encontrado." })]));
+  suggestions.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
 function closePeopleSuggestions() {
   const input = document.querySelector("#task-people");
   const suggestions = document.querySelector("#people-suggestions");
@@ -3139,7 +3240,8 @@ function handleTaskSave(event) {
   // Atividade de projeto ou melhoria não muda de tipo; criada pelo fluxograma, segue o tipo do plano.
   const workType = oldTask && isPlannedWork(oldTask) ? taskWorkType(oldTask) : document.querySelector("#task-work-type").value;
   const projectWork = workType === "project" || workType === "improvement";
-  const projectName = workType === "support" ? "" : document.querySelector("#task-project").value.trim();
+  const relatedItem = workType === "unplanned" ? relatedDraftItem() : null;
+  const projectName = workType === "support" ? "" : workType === "unplanned" ? (relatedItem && relatedDraft.kind === "plan" ? relatedDraft.name : "") : document.querySelector("#task-project").value.trim();
   const deliverableId = projectWork ? document.querySelector("#task-deliverable").value : "";
   const end = document.querySelector("#task-end").value;
   const status = document.querySelector("#task-status").value;
@@ -3211,6 +3313,7 @@ function handleTaskSave(event) {
     actualEnd: document.querySelector("#task-actual-end").value || (status === "Concluída" ? new Date().toISOString().slice(0, 10) : ""),
     description: document.querySelector("#task-description").value.trim(),
     replans: oldTask?.replans || [],
+    relatedTaskId: relatedItem && relatedDraft.kind === "task" ? relatedDraft.id : "",
     consideredAbsences: [],
     checklist: readChecklist(),
     ...(oldTask?.workflowOrigin ? { workflowOrigin: oldTask.workflowOrigin } : {}),
@@ -4840,6 +4943,29 @@ document.querySelector("#workflow-select").addEventListener("change", (event) =>
   renderWorkflows();
   workflowFlowchart?.resetView();
 });
+const taskRelatedInput = document.querySelector("#task-related-search");
+taskRelatedInput.addEventListener("focus", updateRelatedSuggestions);
+taskRelatedInput.addEventListener("input", updateRelatedSuggestions);
+taskRelatedInput.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !document.querySelector("#related-suggestions").hidden) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeRelatedSuggestions();
+  } else if (event.key === "ArrowDown") {
+    const firstOption = document.querySelector("#related-suggestions .related-suggestion");
+    if (firstOption) {
+      event.preventDefault();
+      firstOption.focus();
+    }
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    document.querySelector("#related-suggestions .related-suggestion")?.click();
+  }
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest(".related-picker")) closeRelatedSuggestions();
+});
+elements.dialog.addEventListener("close", closeRelatedSuggestions);
 const taskPeopleInput = document.querySelector("#task-people");
 taskPeopleInput.addEventListener("focus", updatePeopleSuggestions);
 taskPeopleInput.addEventListener("input", updatePeopleSuggestions);
