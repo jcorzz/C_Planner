@@ -2521,7 +2521,7 @@ function handleWorkflowActivitySave() {
   const selectedTeamIds = executionType === "external" ? [...document.querySelectorAll("#task-team-options input:checked")].map((input) => input.value) : [];
   const peopleByName = new Map(people.map((person) => [person.name.toLocaleLowerCase("pt-BR"), person.name]));
   if (selectedPeople.some((name) => !peopleByName.has(name.toLocaleLowerCase("pt-BR")))) {
-    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people");
+    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people-search");
     return;
   }
   const newlyAddedInactive = selectedPeople.filter((name) => {
@@ -2529,7 +2529,7 @@ function handleWorkflowActivitySave() {
     return person && !isRegistryActive(person) && !(oldActivity?.people || []).includes(person.name);
   });
   if (newlyAddedInactive.length) {
-    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people");
+    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people-search");
     return;
   }
   if (selectedTeamIds.some((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldActivity?.teamIds || []).includes(teamId))) {
@@ -3263,28 +3263,67 @@ function updateRelatedSuggestions() {
   input.setAttribute("aria-expanded", "true");
 }
 
-function closePeopleSuggestions() {
-  const input = document.querySelector("#task-people");
-  const suggestions = document.querySelector("#people-suggestions");
-  suggestions.hidden = true;
-  input.setAttribute("aria-expanded", "false");
-  suggestions.replaceChildren();
+// ===== Seletor de responsáveis: etiquetas + lista com busca e várias escolhas =====
+// O campo oculto #task-people guarda os nomes separados por vírgula (é o que o restante do formulário lê e grava).
+let peopleActiveIndex = -1;
+const selectedTaskPeople = () => splitList(document.querySelector("#task-people").value);
+
+function setTaskPeople(names) {
+  const field = document.querySelector("#task-people");
+  field.value = names.join(", ");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function updatePeopleSuggestions() {
-  const input = document.querySelector("#task-people");
+function renderPeoplePicker() {
+  const chips = document.querySelector("#task-people-chips");
+  if (!chips) return;
+  const selected = selectedTaskPeople();
+  chips.innerHTML = selected.map((name, index) => {
+    const person = people.find((item) => item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
+    const inactive = person && !isRegistryActive(person);
+    return `<span class="people-chip${inactive ? " inactive" : ""}"><span class="people-chip-name">${escapeHtml(name)}</span>${inactive ? '<small>inativa</small>' : ""}<button type="button" class="people-chip-remove" data-remove-person="${index}" aria-label="Remover ${escapeHtml(name)}" title="Remover">×</button></span>`;
+  }).join("");
+  chips.querySelectorAll("[data-remove-person]").forEach((button) => button.addEventListener("click", () => {
+    setTaskPeople(selected.filter((_, index) => index !== Number(button.dataset.removePerson)));
+    document.querySelector("#task-people-search").focus();
+  }));
+  document.querySelector("#task-people-search").placeholder = selected.length ? "Adicionar pessoa..." : "Buscar pessoa...";
+  if (!document.querySelector("#people-suggestions").hidden) updatePeopleSuggestions();
+}
+
+function closePeopleSuggestions() {
   const suggestions = document.querySelector("#people-suggestions");
-  const parts = input.value.split(",");
-  const query = parts.at(-1).trim().toLocaleLowerCase("pt-BR");
-  const selected = new Set(parts.slice(0, -1).map((name) => name.trim().toLocaleLowerCase("pt-BR")));
-  const matches = people.filter((person) => isRegistryActive(person) && !selected.has(person.name.toLocaleLowerCase("pt-BR"))
-    && person.name.toLocaleLowerCase("pt-BR").includes(query));
-  suggestions.replaceChildren(...matches.map((person) => {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "people-suggestion";
+  suggestions.hidden = true;
+  suggestions.replaceChildren();
+  peopleActiveIndex = -1;
+  document.querySelector("#task-people-search").setAttribute("aria-expanded", "false");
+}
+
+function togglePerson(name) {
+  const selected = selectedTaskPeople();
+  const key = name.toLocaleLowerCase("pt-BR");
+  const has = selected.some((item) => item.toLocaleLowerCase("pt-BR") === key);
+  setTaskPeople(has ? selected.filter((item) => item.toLocaleLowerCase("pt-BR") !== key) : [...selected, name]);
+}
+
+// Pessoas ativas em ordem alfabética, filtradas pela busca (sem diferenciar acentos e maiúsculas).
+function updatePeopleSuggestions() {
+  const search = document.querySelector("#task-people-search");
+  const suggestions = document.querySelector("#people-suggestions");
+  const query = normalizeSearchText(search.value.trim());
+  const selected = new Set(selectedTaskPeople().map((name) => name.toLocaleLowerCase("pt-BR")));
+  const matches = people.filter((person) => isRegistryActive(person) && normalizeSearchText(person.name).includes(query))
+    .sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  const scroll = suggestions.scrollTop;
+  peopleActiveIndex = Math.min(Math.max(peopleActiveIndex, matches.length ? 0 : -1), matches.length - 1);
+  suggestions.replaceChildren(...(matches.length ? matches.map((person, index) => {
+    const checked = selected.has(person.name.toLocaleLowerCase("pt-BR"));
+    const option = document.createElement("div");
+    option.className = `people-suggestion people-option${index === peopleActiveIndex ? " active" : ""}`;
     option.setAttribute("role", "option");
-    option.textContent = person.name;
+    option.setAttribute("aria-selected", String(checked));
+    option.id = `people-option-${index}`;
+    option.innerHTML = `<span class="people-check${checked ? " checked" : ""}" aria-hidden="true">${checked ? "✓" : ""}</span><span class="people-option-name">${escapeHtml(person.name)}</span>`;
     const absence = personAbsenceStatus(person);
     if (absence) {
       const hint = document.createElement("small");
@@ -3294,15 +3333,29 @@ function updatePeopleSuggestions() {
     }
     option.addEventListener("pointerdown", (event) => event.preventDefault());
     option.addEventListener("click", () => {
-      const completedNames = parts.slice(0, -1).map((name) => name.trim()).filter(Boolean);
-      input.value = [...completedNames, person.name, ""].join(", ");
-      closePeopleSuggestions();
-      input.focus();
+      peopleActiveIndex = index;
+      // Depois de escolher pela busca, limpa o texto para buscar a próxima pessoa.
+      if (search.value) {
+        search.value = "";
+        peopleActiveIndex = 0;
+      }
+      togglePerson(person.name);
     });
     return option;
-  }));
-  suggestions.hidden = matches.length === 0;
-  input.setAttribute("aria-expanded", String(matches.length > 0));
+  }) : [Object.assign(document.createElement("div"), { className: "related-empty", textContent: query ? "Nenhuma pessoa encontrada." : "Nenhuma pessoa ativa cadastrada." })]));
+  suggestions.scrollTop = scroll;
+  suggestions.hidden = false;
+  search.setAttribute("aria-expanded", "true");
+  search.setAttribute("aria-activedescendant", peopleActiveIndex >= 0 ? `people-option-${peopleActiveIndex}` : "");
+}
+
+function movePeopleActive(step) {
+  const options = [...document.querySelectorAll("#people-suggestions .people-option")];
+  if (!options.length) return;
+  peopleActiveIndex = (peopleActiveIndex + step + options.length) % options.length;
+  options.forEach((option, index) => option.classList.toggle("active", index === peopleActiveIndex));
+  options[peopleActiveIndex].scrollIntoView({ block: "nearest" });
+  document.querySelector("#task-people-search").setAttribute("aria-activedescendant", options[peopleActiveIndex].id);
 }
 
 function refreshDeliverableOptions(projectName, selectedDeliverableId = "") {
@@ -3367,7 +3420,7 @@ function handleTaskSave(event) {
     return;
   }
   if (unknownPeople.length) {
-    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people");
+    showTaskError("Cadastre as pessoas responsáveis antes de vinculá-las à atividade.", "general", "#task-people-search");
     return;
   }
   const newlyAddedInactive = selectedPeople.filter((name) => {
@@ -3375,7 +3428,7 @@ function handleTaskSave(event) {
     return person && !isRegistryActive(person) && !(oldTask?.people || []).includes(person.name);
   });
   if (newlyAddedInactive.length) {
-    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people");
+    showTaskError(`Pessoa inativa não pode ser adicionada: ${newlyAddedInactive.join(", ")}. Reative-a em Pessoas.`, "general", "#task-people-search");
     return;
   }
   const newlyAddedInactiveTeams = selectedTeamIds.filter((teamId) => !isRegistryActive(teams.find((team) => team.id === teamId)) && !(oldTask?.teamIds || []).includes(teamId));
@@ -5078,21 +5131,39 @@ document.addEventListener("pointerdown", (event) => {
   if (!event.target.closest(".related-picker")) closeRelatedSuggestions();
 });
 elements.dialog.addEventListener("close", closeRelatedSuggestions);
-const taskPeopleInput = document.querySelector("#task-people");
-taskPeopleInput.addEventListener("focus", updatePeopleSuggestions);
-taskPeopleInput.addEventListener("input", updatePeopleSuggestions);
-taskPeopleInput.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !document.querySelector("#people-suggestions").hidden) {
+// Toda gravação no campo oculto (abrir a atividade, responsável padrão da melhoria, troca de execução) redesenha as etiquetas.
+const taskPeopleField = document.querySelector("#task-people");
+const inputValueDescriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+Object.defineProperty(taskPeopleField, "value", {
+  get() { return inputValueDescriptor.get.call(this); },
+  set(value) { inputValueDescriptor.set.call(this, value); renderPeoplePicker(); },
+});
+const taskPeopleSearch = document.querySelector("#task-people-search");
+taskPeopleSearch.addEventListener("focus", updatePeopleSuggestions);
+taskPeopleSearch.addEventListener("click", updatePeopleSuggestions);
+taskPeopleSearch.addEventListener("input", () => {
+  peopleActiveIndex = 0;
+  updatePeopleSuggestions();
+});
+taskPeopleSearch.addEventListener("keydown", (event) => {
+  const open = !document.querySelector("#people-suggestions").hidden;
+  if (event.key === "Escape" && open) {
     event.preventDefault();
     event.stopPropagation();
     closePeopleSuggestions();
-  } else if (event.key === "ArrowDown") {
-    const firstOption = document.querySelector("#people-suggestions .people-suggestion");
-    if (firstOption) {
-      event.preventDefault();
-      firstOption.focus();
-    }
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!open) updatePeopleSuggestions();
+    else movePeopleActive(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Enter" || (event.key === " " && open && !taskPeopleSearch.value)) {
+    event.preventDefault();
+    document.querySelector("#people-suggestions .people-option.active")?.click();
+  } else if (event.key === "Backspace" && !taskPeopleSearch.value && selectedTaskPeople().length) {
+    setTaskPeople(selectedTaskPeople().slice(0, -1));
   }
+});
+document.querySelector("#task-people-box").addEventListener("click", (event) => {
+  if (!event.target.closest("button")) taskPeopleSearch.focus();
 });
 document.addEventListener("pointerdown", (event) => {
   if (!event.target.closest(".people-picker")) closePeopleSuggestions();
@@ -5104,7 +5175,10 @@ document.addEventListener("keydown", (event) => {
     closePeopleSuggestions();
   }
 });
-elements.dialog.addEventListener("close", closePeopleSuggestions);
+elements.dialog.addEventListener("close", () => {
+  closePeopleSuggestions();
+  taskPeopleSearch.value = "";
+});
 // Nova atividade de melhoria: preenche o responsável padrão da melhoria se os responsáveis estiverem vazios
 // (ou ainda com o padrão preenchido antes, ao trocar de melhoria).
 function applyImprovementOwnerDefault() {
