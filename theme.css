@@ -103,7 +103,8 @@ body.flow-expanded .flow-canvas-wrap { height: calc(100vh - 128px); max-height: 
 .people-chip-remove:hover { background: #d4e6db; }
 .form-field .people-box input { flex: 1 1 120px; width: auto; min-height: 26px; padding: 2px 4px; border: 0; box-shadow: none; }
 .form-field .people-box input:focus { box-shadow: none; }
-#people-suggestions { max-height: 230px; }
+#people-suggestions, #team-suggestions { max-height: 230px; }
+#task-team-options[hidden] { display: none; }
 .people-option { display: flex; align-items: center; gap: 8px; }
 .people-option.active { background: #eef4f1; }
 .people-option-name { flex: 1; min-width: 0; }

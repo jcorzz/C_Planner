@@ -3062,7 +3062,8 @@ function refreshTaskOptions(selectedProject = "", selectedDeliverableId = "") {
 function renderTaskTeamOptions(selectedTeamIds = []) {
   const options = document.querySelector("#task-team-options");
   const availableTeams = teams.filter((team) => isRegistryActive(team) || selectedTeamIds.includes(team.id));
-  options.innerHTML = availableTeams.length ? availableTeams.map((team) => `<label class="team-checkbox"><input type="checkbox" value="${escapeHtml(team.id)}" ${selectedTeamIds.includes(team.id) ? "checked" : ""} /><span>${escapeHtml(team.name)}${isRegistryActive(team) ? "" : " (inativo)"}</span></label>`).join("") : '<span class="field-note">Nenhum time ativo cadastrado. Cadastre em Pessoas › Times externos.</span>';
+  options.innerHTML = availableTeams.map((team) => `<label class="team-checkbox"><input type="checkbox" value="${escapeHtml(team.id)}" ${selectedTeamIds.includes(team.id) ? "checked" : ""} /><span>${escapeHtml(team.name)}${isRegistryActive(team) ? "" : " (inativo)"}</span></label>`).join("");
+  renderTeamPicker();
 }
 
 function updateTaskExecutionFields() {
@@ -3073,6 +3074,8 @@ function updateTaskExecutionFields() {
   document.querySelector("#task-tab-handoffs").classList.toggle("hidden", !isExternal);
   if (!isExternal && document.querySelector("#task-tab-handoffs").classList.contains("active")) setTaskTab("general");
   if (isExternal) closePeopleSuggestions();
+  else teamPicker?.close();
+  renderTeamPicker();
   renderTaskHandoffs();
 }
 
@@ -3162,6 +3165,7 @@ async function handleTaskTeamToggle(event) {
     const teamName = teams.find((team) => team.id === input.value)?.name || "este time";
     if (!await askConfirm("Descartar envios", `Os envios registrados para “${teamName}” serão descartados. Continuar?`, { confirmLabel: "Descartar", cancelLabel: "Cancelar" })) {
       input.checked = true;
+      renderTeamPicker();
       return;
     }
   }
@@ -3263,10 +3267,113 @@ function updateRelatedSuggestions() {
   input.setAttribute("aria-expanded", "true");
 }
 
-// ===== Seletor de responsáveis: etiquetas + lista com busca e várias escolhas =====
-// O campo oculto #task-people guarda os nomes separados por vírgula (é o que o restante do formulário lê e grava).
-let peopleActiveIndex = -1;
+// ===== Seletor com várias escolhas (responsáveis e times externos): etiquetas + lista com busca =====
+// Cada uso informa os itens da lista, os escolhidos (etiquetas) e o que fazer ao marcar ou desmarcar.
+let peoplePicker = null;
+let teamPicker = null;
+
+function createMultiPicker({ root, box, chips, search, list, idPrefix, items, selected, toggle, emptyText, placeholders }) {
+  let active = -1;
+  const isOpen = () => !list.hidden;
+  function close() {
+    list.hidden = true;
+    list.replaceChildren();
+    active = -1;
+    search.setAttribute("aria-expanded", "false");
+  }
+  function renderChips() {
+    const chosen = selected();
+    chips.innerHTML = chosen.map((item, index) => `<span class="people-chip${item.tag ? " inactive" : ""}"><span class="people-chip-name">${escapeHtml(item.label)}</span>${item.tag ? `<small>${escapeHtml(item.tag)}</small>` : ""}<button type="button" class="people-chip-remove" data-chip-index="${index}" aria-label="Remover ${escapeHtml(item.label)}" title="Remover">×</button></span>`).join("");
+    chips.querySelectorAll("[data-chip-index]").forEach((button) => button.addEventListener("click", () => {
+      toggle(chosen[Number(button.dataset.chipIndex)].key);
+      search.focus();
+    }));
+    search.placeholder = chosen.length ? placeholders[1] : placeholders[0];
+  }
+  function refresh() {
+    const query = normalizeSearchText(search.value.trim());
+    const chosen = new Set(selected().map((item) => item.key));
+    const matches = items().filter((item) => normalizeSearchText(item.label).includes(query));
+    const scroll = list.scrollTop;
+    active = Math.min(Math.max(active, matches.length ? 0 : -1), matches.length - 1);
+    list.replaceChildren(...(matches.length ? matches.map((item, index) => {
+      const checked = chosen.has(item.key);
+      const option = document.createElement("div");
+      option.className = `people-suggestion people-option${index === active ? " active" : ""}`;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(checked));
+      option.id = `${idPrefix}-option-${index}`;
+      option.innerHTML = `<span class="people-check${checked ? " checked" : ""}" aria-hidden="true">${checked ? "✓" : ""}</span><span class="people-option-name">${escapeHtml(item.label)}</span>${item.hint ? `<small class="${escapeHtml(item.hintClass || "")}">${escapeHtml(item.hint)}</small>` : ""}`;
+      option.addEventListener("pointerdown", (event) => event.preventDefault());
+      option.addEventListener("click", () => {
+        active = index;
+        // Depois de escolher pela busca, limpa o texto para buscar o próximo.
+        if (search.value) {
+          search.value = "";
+          active = 0;
+        }
+        toggle(item.key);
+      });
+      return option;
+    }) : [Object.assign(document.createElement("div"), { className: "related-empty", textContent: emptyText(query) })]));
+    list.scrollTop = scroll;
+    list.hidden = false;
+    search.setAttribute("aria-expanded", "true");
+    search.setAttribute("aria-activedescendant", active >= 0 ? `${idPrefix}-option-${active}` : "");
+  }
+  function move(step) {
+    const options = [...list.querySelectorAll(".people-option")];
+    if (!options.length) return;
+    active = (active + step + options.length) % options.length;
+    options.forEach((option, index) => option.classList.toggle("active", index === active));
+    options[active].scrollIntoView({ block: "nearest" });
+    search.setAttribute("aria-activedescendant", options[active].id);
+  }
+  search.addEventListener("focus", refresh);
+  search.addEventListener("click", refresh);
+  search.addEventListener("input", () => {
+    active = 0;
+    refresh();
+  });
+  search.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!isOpen()) refresh();
+      else move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Enter" || (event.key === " " && isOpen() && !search.value)) {
+      event.preventDefault();
+      list.querySelector(".people-option.active")?.click();
+    } else if (event.key === "Backspace" && !search.value) {
+      const chosen = selected();
+      if (chosen.length) toggle(chosen.at(-1).key);
+    }
+  });
+  box.addEventListener("click", (event) => {
+    if (!event.target.closest("button")) search.focus();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!root.contains(event.target)) close();
+  });
+  return {
+    close,
+    reset() {
+      close();
+      search.value = "";
+    },
+    render() {
+      renderChips();
+      if (isOpen()) refresh();
+    },
+  };
+}
+
+// Responsáveis: o campo oculto #task-people guarda os nomes separados por vírgula (é o que o restante do formulário lê e grava).
 const selectedTaskPeople = () => splitList(document.querySelector("#task-people").value);
+const personKey = (name) => name.toLocaleLowerCase("pt-BR");
 
 function setTaskPeople(names) {
   const field = document.querySelector("#task-people");
@@ -3275,87 +3382,15 @@ function setTaskPeople(names) {
 }
 
 function renderPeoplePicker() {
-  const chips = document.querySelector("#task-people-chips");
-  if (!chips) return;
-  const selected = selectedTaskPeople();
-  chips.innerHTML = selected.map((name, index) => {
-    const person = people.find((item) => item.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"));
-    const inactive = person && !isRegistryActive(person);
-    return `<span class="people-chip${inactive ? " inactive" : ""}"><span class="people-chip-name">${escapeHtml(name)}</span>${inactive ? '<small>inativa</small>' : ""}<button type="button" class="people-chip-remove" data-remove-person="${index}" aria-label="Remover ${escapeHtml(name)}" title="Remover">×</button></span>`;
-  }).join("");
-  chips.querySelectorAll("[data-remove-person]").forEach((button) => button.addEventListener("click", () => {
-    setTaskPeople(selected.filter((_, index) => index !== Number(button.dataset.removePerson)));
-    document.querySelector("#task-people-search").focus();
-  }));
-  document.querySelector("#task-people-search").placeholder = selected.length ? "Adicionar pessoa..." : "Buscar pessoa...";
-  if (!document.querySelector("#people-suggestions").hidden) updatePeopleSuggestions();
+  peoplePicker?.render();
 }
 
 function closePeopleSuggestions() {
-  const suggestions = document.querySelector("#people-suggestions");
-  suggestions.hidden = true;
-  suggestions.replaceChildren();
-  peopleActiveIndex = -1;
-  document.querySelector("#task-people-search").setAttribute("aria-expanded", "false");
+  peoplePicker?.close();
 }
 
-function togglePerson(name) {
-  const selected = selectedTaskPeople();
-  const key = name.toLocaleLowerCase("pt-BR");
-  const has = selected.some((item) => item.toLocaleLowerCase("pt-BR") === key);
-  setTaskPeople(has ? selected.filter((item) => item.toLocaleLowerCase("pt-BR") !== key) : [...selected, name]);
-}
-
-// Pessoas ativas em ordem alfabética, filtradas pela busca (sem diferenciar acentos e maiúsculas).
-function updatePeopleSuggestions() {
-  const search = document.querySelector("#task-people-search");
-  const suggestions = document.querySelector("#people-suggestions");
-  const query = normalizeSearchText(search.value.trim());
-  const selected = new Set(selectedTaskPeople().map((name) => name.toLocaleLowerCase("pt-BR")));
-  const matches = people.filter((person) => isRegistryActive(person) && normalizeSearchText(person.name).includes(query))
-    .sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
-  const scroll = suggestions.scrollTop;
-  peopleActiveIndex = Math.min(Math.max(peopleActiveIndex, matches.length ? 0 : -1), matches.length - 1);
-  suggestions.replaceChildren(...(matches.length ? matches.map((person, index) => {
-    const checked = selected.has(person.name.toLocaleLowerCase("pt-BR"));
-    const option = document.createElement("div");
-    option.className = `people-suggestion people-option${index === peopleActiveIndex ? " active" : ""}`;
-    option.setAttribute("role", "option");
-    option.setAttribute("aria-selected", String(checked));
-    option.id = `people-option-${index}`;
-    option.innerHTML = `<span class="people-check${checked ? " checked" : ""}" aria-hidden="true">${checked ? "✓" : ""}</span><span class="people-option-name">${escapeHtml(person.name)}</span>`;
-    const absence = personAbsenceStatus(person);
-    if (absence) {
-      const hint = document.createElement("small");
-      hint.className = `absence-hint${absence.current ? " current" : ""}`;
-      hint.textContent = absence.text;
-      option.append(hint);
-    }
-    option.addEventListener("pointerdown", (event) => event.preventDefault());
-    option.addEventListener("click", () => {
-      peopleActiveIndex = index;
-      // Depois de escolher pela busca, limpa o texto para buscar a próxima pessoa.
-      if (search.value) {
-        search.value = "";
-        peopleActiveIndex = 0;
-      }
-      togglePerson(person.name);
-    });
-    return option;
-  }) : [Object.assign(document.createElement("div"), { className: "related-empty", textContent: query ? "Nenhuma pessoa encontrada." : "Nenhuma pessoa ativa cadastrada." })]));
-  suggestions.scrollTop = scroll;
-  suggestions.hidden = false;
-  search.setAttribute("aria-expanded", "true");
-  search.setAttribute("aria-activedescendant", peopleActiveIndex >= 0 ? `people-option-${peopleActiveIndex}` : "");
-}
-
-function movePeopleActive(step) {
-  const options = [...document.querySelectorAll("#people-suggestions .people-option")];
-  if (!options.length) return;
-  peopleActiveIndex = (peopleActiveIndex + step + options.length) % options.length;
-  options.forEach((option, index) => option.classList.toggle("active", index === peopleActiveIndex));
-  options[peopleActiveIndex].scrollIntoView({ block: "nearest" });
-  document.querySelector("#task-people-search").setAttribute("aria-activedescendant", options[peopleActiveIndex].id);
+function renderTeamPicker() {
+  teamPicker?.render();
 }
 
 function refreshDeliverableOptions(projectName, selectedDeliverableId = "") {
@@ -5138,32 +5173,51 @@ Object.defineProperty(taskPeopleField, "value", {
   get() { return inputValueDescriptor.get.call(this); },
   set(value) { inputValueDescriptor.set.call(this, value); renderPeoplePicker(); },
 });
-const taskPeopleSearch = document.querySelector("#task-people-search");
-taskPeopleSearch.addEventListener("focus", updatePeopleSuggestions);
-taskPeopleSearch.addEventListener("click", updatePeopleSuggestions);
-taskPeopleSearch.addEventListener("input", () => {
-  peopleActiveIndex = 0;
-  updatePeopleSuggestions();
+peoplePicker = createMultiPicker({
+  root: document.querySelector("#task-people-field .people-picker"),
+  box: document.querySelector("#task-people-box"),
+  chips: document.querySelector("#task-people-chips"),
+  search: document.querySelector("#task-people-search"),
+  list: document.querySelector("#people-suggestions"),
+  idPrefix: "people",
+  // Pessoas ativas em ordem alfabética, com a situação de ausência ao lado.
+  items: () => people.filter(isRegistryActive).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")).map((person) => {
+    const absence = personAbsenceStatus(person);
+    return { key: personKey(person.name), label: person.name, hint: absence?.text || "", hintClass: `absence-hint${absence?.current ? " current" : ""}` };
+  }),
+  selected: () => selectedTaskPeople().map((name) => {
+    const person = people.find((item) => personKey(item.name) === personKey(name));
+    return { key: personKey(name), label: name, tag: person && !isRegistryActive(person) ? "inativa" : "" };
+  }),
+  toggle: (key) => {
+    const current = selectedTaskPeople();
+    const person = people.find((item) => personKey(item.name) === key);
+    setTaskPeople(current.some((name) => personKey(name) === key) ? current.filter((name) => personKey(name) !== key) : [...current, person?.name || key]);
+  },
+  emptyText: (query) => query ? "Nenhuma pessoa encontrada." : "Nenhuma pessoa ativa cadastrada.",
+  placeholders: ["Buscar pessoa...", "Adicionar pessoa..."],
 });
-taskPeopleSearch.addEventListener("keydown", (event) => {
-  const open = !document.querySelector("#people-suggestions").hidden;
-  if (event.key === "Escape" && open) {
-    event.preventDefault();
-    event.stopPropagation();
-    closePeopleSuggestions();
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    if (!open) updatePeopleSuggestions();
-    else movePeopleActive(event.key === "ArrowDown" ? 1 : -1);
-  } else if (event.key === "Enter" || (event.key === " " && open && !taskPeopleSearch.value)) {
-    event.preventDefault();
-    document.querySelector("#people-suggestions .people-option.active")?.click();
-  } else if (event.key === "Backspace" && !taskPeopleSearch.value && selectedTaskPeople().length) {
-    setTaskPeople(selectedTaskPeople().slice(0, -1));
-  }
-});
-document.querySelector("#task-people-box").addEventListener("click", (event) => {
-  if (!event.target.closest("button")) taskPeopleSearch.focus();
+// Times externos: as caixas de marcar ocultas em #task-team-options continuam guardando a escolha.
+teamPicker = createMultiPicker({
+  root: document.querySelector("#task-teams-field .people-picker"),
+  box: document.querySelector("#task-teams-box"),
+  chips: document.querySelector("#task-teams-chips"),
+  search: document.querySelector("#task-teams-search"),
+  list: document.querySelector("#team-suggestions"),
+  idPrefix: "team",
+  items: () => teams.filter(isRegistryActive).sort((first, second) => first.name.localeCompare(second.name, "pt-BR")).map((team) => ({ key: team.id, label: team.name })),
+  selected: () => selectedTaskTeamIds().map((id) => {
+    const team = teams.find((item) => item.id === id);
+    return { key: id, label: team?.name || "Time removido", tag: team && isRegistryActive(team) ? "" : "inativo" };
+  }),
+  toggle: (key) => {
+    const input = [...document.querySelectorAll("#task-team-options input")].find((item) => item.value === key);
+    if (!input) return;
+    input.checked = !input.checked;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  },
+  emptyText: (query) => query ? "Nenhum time encontrado." : "Nenhum time ativo cadastrado. Cadastre em Pessoas › Times externos.",
+  placeholders: ["Buscar time...", "Adicionar time..."],
 });
 document.addEventListener("pointerdown", (event) => {
   if (!event.target.closest(".people-picker")) closePeopleSuggestions();
@@ -5176,8 +5230,8 @@ document.addEventListener("keydown", (event) => {
   }
 });
 elements.dialog.addEventListener("close", () => {
-  closePeopleSuggestions();
-  taskPeopleSearch.value = "";
+  peoplePicker.reset();
+  teamPicker.reset();
 });
 // Nova atividade de melhoria: preenche o responsável padrão da melhoria se os responsáveis estiverem vazios
 // (ou ainda com o padrão preenchido antes, ao trocar de melhoria).
