@@ -366,11 +366,19 @@ function buildProjectReportHtml(project) {
   }).join("") || `<tr><td colspan="${improvement ? 2 : 3}">Nenhum entregável cadastrado.</td></tr>`;
   // Selo "Não planejada" ao lado do nome da atividade.
   const unplannedTag = (task) => task && taskWorkType(task) === "unplanned" ? ' <span class="tag">Não planejada</span>' : "";
-  // Histórico do relatório: só conclusões e reaberturas de fases e entregáveis e, na melhoria, as trocas de responsável.
-  // O registro completo (inclusive das atividades) continua na tela do projeto.
+  const projectTasks = tasks.filter((task) => task.project === project.name || (task.projectLinks || []).includes(project.id));
+  // Linha de atividade no histórico: pela atividade gravada; nos registros antigos, só pelo nome se ele for único no projeto.
+  const historyTask = (entry) => {
+    if (entry.kind !== "Atividade") return null;
+    if (entry.taskId) return tasks.find((task) => task.id === entry.taskId) || null;
+    const sameName = projectTasks.filter((task) => task.name === entry.name);
+    return sameName.length === 1 ? sameName[0] : null;
+  };
+  // Histórico do relatório: no projeto, só conclusões e reaberturas de fases e entregáveis; na melhoria, o registro completo.
+  // O registro completo do projeto (inclusive das atividades) continua na tela do projeto.
   const reportHistoryActions = ["Concluído", "Concluída", "Reaberto", "Reaberta"];
-  const inReportHistory = (entry) => entry.kind === "Fase" || entry.kind === "Entregável" ? reportHistoryActions.includes(entry.action) : improvement && entry.kind === "Responsável";
-  const historyRows = (project.history || []).filter(inReportHistory).reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || `<tr><td colspan="4">${improvement ? "Nenhuma conclusão, reabertura ou troca de responsável registrada." : "Nenhuma conclusão ou reabertura registrada."}</td></tr>`;
+  const inReportHistory = (entry) => improvement || (["Fase", "Entregável"].includes(entry.kind) && reportHistoryActions.includes(entry.action));
+  const historyRows = (project.history || []).filter(inReportHistory).reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}${unplannedTag(historyTask(entry))}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || `<tr><td colspan="4">${improvement ? "Nenhum registro." : "Nenhuma conclusão ou reabertura registrada."}</td></tr>`;
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   // Responsável no relatório: time externo mostra os times; meu time mostra as pessoas
   const reportResponsible = (task) => (task.executionType === "external" ? getTaskTeamNames(task) : task.people || []).join(", ") || "—";
