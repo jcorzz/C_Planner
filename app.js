@@ -1,5 +1,6 @@
 ﻿import { createFlowchart } from "./flowchart.js";
 import changelog from "./changelog.json";
+import reportIconSvg from "./public/c-planner-icon.svg?raw";
 
 const APP_VERSION = __APP_VERSION__;
 
@@ -410,21 +411,22 @@ function buildProjectReportHtml(project) {
   }).join("") + (otherTasks.length ? planGroup("Outras atividades", "", otherTasks) : "");
   const actionPlanHtml = `<h2>Plano de ação</h2><table class="plan"><thead><tr><th>Atividade</th><th>Responsável</th><th>Situação</th><th>Início</th><th>Término previsto</th></tr></thead>${planGroups || '<tbody><tr><td colspan="5">Nenhum entregável cadastrado.</td></tr></tbody>'}</table>`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(project.name)}</title><style>
-    body{font-family:Segoe UI,Arial,sans-serif;color:#23342f;margin:0;font-size:12px}
-    h1{font-size:22px;margin:0 0 4px}h2{font-size:14px;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #17677a;color:#17677a}
-    .meta{color:#6e8175;margin-bottom:8px}table{width:100%;border-collapse:collapse}
-    th,td{border:1px solid #d8e2dc;padding:6px 8px;text-align:left;vertical-align:top}
-    thead th{background:#eef4f1}.info th{width:28%;background:#f5f8f5}.desc{white-space:pre-wrap}
-    tr{page-break-inside:avoid}
-    .plan .group-row th{background:#e3efe9;color:#17677a}.muted{color:#6e8175;font-style:italic}
-    .tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e3b26b;border-radius:8px;color:#9a5d12;background:#fdf3e3;font-size:9px;font-weight:600;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .brand-header{display:flex;align-items:center;gap:10px;background:#20694b;color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:16px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .brand-header strong{font-size:15px;letter-spacing:.3px}.brand-header span{margin-left:auto;font-size:11px;opacity:.85}
+    body{font-family:"Segoe UI",Arial,sans-serif;color:#1b2a30;margin:0;font-size:12px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    h1,h2{font-family:Georgia,"Times New Roman",serif;color:#103b49;page-break-after:avoid;overflow-wrap:anywhere}
+    h1{font-size:34px;font-weight:400;line-height:1.15;letter-spacing:-.4px;margin:26px 0 24px}h2{font-size:17px;font-weight:600;margin:26px 0 9px}
+    table{width:100%;border-collapse:collapse;border-top:3px double #103b49;border-bottom:1px solid #1b2a30}
+    th,td{border-bottom:1px solid #cbd6d9;padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:break-word}
+    thead th{background:#f3f6f7;color:#33454c;font-weight:600}.info th{width:28%;box-sizing:border-box;background:#f3f6f7;color:#33454c;font-weight:600;border-right:1px solid #cbd6d9}.desc{white-space:pre-wrap;overflow-wrap:anywhere}
+    tr{page-break-inside:avoid}.info tr{page-break-inside:auto}
+    .plan .group-row{page-break-after:avoid}.plan .group-row th{background:#e4edef;color:#103b49}.muted{color:#56676d;font-style:italic}
+    .tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e3b26b;border-radius:8px;color:#9a5d12;background:#fdf3e3;font-size:9px;font-weight:600;white-space:nowrap}
+    .brand-header{display:flex;align-items:center;gap:12px;background:#103b49;border-bottom:3px solid #b97831;color:#fff;padding:10px 16px 10px 12px}
+    .brand-header svg{width:38px;height:38px;flex:none}.brand-header strong{font-size:17px;font-weight:600}.brand-header div{margin-left:auto;text-align:right;font-size:11px;line-height:1.5;color:#dce8ea}
     .brand-footer{position:fixed;left:0;right:0;bottom:0;text-align:center;color:#6e8175;font-size:10px;border-top:1px solid #d8e2dc;padding-top:6px;background:#fff}
     body{padding-bottom:30px}</style></head><body>
-    <div class="brand-header"><svg width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="7" fill="#c6e8d0"/><rect x="6" y="14" width="3.5" height="6" rx="1" fill="#20694b"/><rect x="11.2" y="10" width="3.5" height="10" rx="1" fill="#20694b"/><rect x="16.5" y="6" width="3.5" height="14" rx="1" fill="#20694b"/></svg><strong>C_Planner</strong><span>Relatório de ${improvement ? "melhoria" : "projeto"}</span></div>
+    <div class="brand-header">${reportIconSvg}<strong>C_Planner</strong><div>Relatório de ${improvement ? "melhoria" : "projeto"}<br>Emitido em ${escapeHtml(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div></div>
     <div class="brand-footer">Gerado pelo C_Planner · ${escapeHtml(new Date().toLocaleDateString("pt-BR"))}</div>
-    <h1>${escapeHtml(project.name)}</h1><div class="meta">Relatório gerado em ${escapeHtml(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div>
+    <h1>${escapeHtml(project.name)}</h1>
     <h2>Informações ${improvement ? "da melhoria" : "do projeto"}</h2><table class="info">${improvement ? field("Produto", productName(project.productId)) + field("Responsável", project.owner) : ""}${field("Situação", project.status)}${field("Solicitante", project.requester)}${field("Solicitado via", project.requestedVia)}${field("Data da solicitação", project.requestDate ? fmtDate(project.requestDate) : "")}<tr><th>Descrição</th><td class="desc">${escapeHtml(project.description || "—")}</td></tr></table>
     ${improvement ? "" : `<h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>`}
     ${improvement ? actionPlanHtml : `<h2>Entregáveis</h2><table><thead><tr><th>Entregável</th><th>Fase</th><th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
