@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.15.0",
+		"date": "2026-12-22",
+		"changes": [
+			"Atividades periódicas: atividades de Sustentação interna ganham o campo Repetir, na aba Prazos (semanal, mensal num dia do mês, mensal no último dia ou a cada N dias). Ao concluir, a próxima ocorrência é criada com o fim previsto na data seguinte, os mesmos dados e o checklist desmarcado, e a lista mostra o selo ↻.",
+			"Atividades não planejadas: o campo Relacionada a passa a ser uma busca entre projetos, melhorias e atividades de Sustentação interna em aberto. A atividade interna mostra quantas não planejadas estão ligadas a ela."
+		]
+	},
+	{
 		"version": "0.14.1",
 		"date": "2026-12-17",
 		"changes": [
