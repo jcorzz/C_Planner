@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.15.1",
+		"date": "2026-12-22",
+		"changes": [
+			"Relatório PDF: novo cabeçalho com a marca do C_Planner, nome do projeto em destaque e tabelas no mesmo estilo em todas as seções, em projetos e melhorias. Descrições longas agora continuam na página seguinte.",
+			"Relatório PDF: nos projetos, o Histórico mostra só conclusões e reaberturas de fases e entregáveis. Nas melhorias, continua completo, com as atividades. O histórico na tela do projeto não muda.",
+			"Atividades: os responsáveis passam a ser escolhidos num seletor com busca e várias escolhas.",
+			"Atividades: os times externos usam o mesmo seletor com busca."
+		]
+	},
+	{
 		"version": "0.15.0",
 		"date": "2026-12-22",
 		"changes": [
