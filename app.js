@@ -3072,12 +3072,6 @@ function updateTaskBlockFields() {
   document.querySelector("#task-block-fields").classList.toggle("hidden", document.querySelector("#task-status").value !== "Bloqueada");
 }
 
-// Solicitantes já usados em projetos, melhorias e não planejadas, como sugestão.
-function refreshRequesterSuggestions() {
-  const names = new Map([...projects, ...tasks].map((item) => item.requester?.trim()).filter(Boolean).map((name) => [personKey(name), name]));
-  document.querySelector("#task-requester-suggestions").innerHTML = [...names.values()].sort((first, second) => first.localeCompare(second, "pt-BR")).map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
-}
-
 function readChecklist() {
   return [...document.querySelectorAll("#checklist-list .checklist-item")].map((li) => ({
     id: li.dataset.id,
@@ -3143,7 +3137,6 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   renderBlockFields(document.querySelector("#task-block-fields"), task?.status === "Bloqueada" ? currentBlock(task) : { since: localDateValue() });
   updateTaskBlockFields();
   document.querySelector("#task-requester").value = task?.requester || "";
-  refreshRequesterSuggestions();
   document.querySelector("#task-priority").value = task?.priority || "Normal";
   document.querySelector("#task-effort").value = task?.effort || "";
   fillTaskRecurrence(task);
