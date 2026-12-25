@@ -307,14 +307,127 @@ function logProjectHistory(projectId, entries) {
   projects = projects.map((item) => item.id === projectId ? { ...item, history: [...(item.history || []), ...entries.map((entry) => ({ at, ...entry }))] } : item);
 }
 
+// Projetos e melhorias ligados à atividade (o próprio e os compartilhados).
+function taskPlanIds(task) {
+  return new Set([...(task.projectLinks || []), ...projects.filter((project) => project.name === task.project).map((project) => project.id)]);
+}
+
 function logTaskStatusHistory(task, previousStatus) {
   if (!task || previousStatus === task.status) return;
   let action = "";
   if (task.status === "Concluída") action = "Concluída";
   else if (previousStatus === "Concluída") action = "Reaberta";
   if (!action) return;
-  const linkedIds = new Set([...(task.projectLinks || []), ...projects.filter((project) => project.name === task.project).map((project) => project.id)]);
-  linkedIds.forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, taskId: task.id, action, note: action === "Reaberta" ? `Status: ${task.status}` : "" }]));
+  taskPlanIds(task).forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, taskId: task.id, action, note: action === "Reaberta" ? `Status: ${task.status}` : "" }]));
+}
+
+// ===== Bloqueios: cada passagem por "Bloqueada" fica em task.blocks (motivo, detalhe, desde, até) =====
+const BLOCK_OTHER = "Outro";
+const BLOCK_REASONS = ["Aguardando liderança", "Aguardando outro time", "Aguardando solicitante", "Falta de informação", "Problema técnico", BLOCK_OTHER];
+const BLOCK_HISTORY_ACTIONS = ["Bloqueada", "Desbloqueada", "Bloqueio atualizado"];
+
+// Bloqueio em aberto da atividade; null quando ela não está bloqueada ou foi bloqueada antes de existir o motivo.
+function currentBlock(task) {
+  return task?.status === "Bloqueada" ? (task.blocks || []).find((block) => !block.until) || null : null;
+}
+
+// "Outro" mostra só o motivo digitado; os demais mostram o detalhe depois do motivo.
+function blockReasonLabel(block) {
+  if (!block) return "Motivo não informado";
+  if (block.reason === BLOCK_OTHER) return block.detail || BLOCK_OTHER;
+  return [block.reason, block.detail].filter(Boolean).join(" – ");
+}
+
+function blockDaysLabel(since, until = localDateValue()) {
+  const days = Math.max(0, Math.round((dateValueAt(until) - dateValueAt(since)) / 86400000));
+  return days === 0 ? "menos de 1 dia" : `${days} ${days === 1 ? "dia" : "dias"}`;
+}
+
+// Atualiza os bloqueios da atividade conforme o status: abre, corrige ou encerra o bloqueio em aberto.
+function withStatusBlocks(task, info = null) {
+  const blocks = task.blocks || [];
+  const open = blocks.find((block) => !block.until);
+  if (task.status !== "Bloqueada") {
+    return open ? { ...task, blocks: blocks.map((block) => block === open ? { ...block, until: localDateValue() } : block) } : task;
+  }
+  if (!info) return task;
+  return { ...task, blocks: open
+    ? blocks.map((block) => block === open ? { ...block, ...info } : block)
+    : [...blocks, { id: crypto.randomUUID(), at: new Date().toISOString(), ...info, until: "" }] };
+}
+
+// Registra bloqueio, correção e desbloqueio no histórico dos projetos e melhorias ligados à atividade.
+function logTaskBlockHistory(task, oldTask) {
+  const wasBlocked = oldTask?.status === "Bloqueada";
+  const block = currentBlock(task);
+  const oldBlock = currentBlock(oldTask);
+  const blockNote = (item) => item ? `Motivo: ${blockReasonLabel(item)} · Desde ${formatCompletionDate(item.since)}` : blockReasonLabel(item);
+  let action = "";
+  let note = "";
+  if (task.status === "Bloqueada" && !wasBlocked) [action, note] = ["Bloqueada", blockNote(block)];
+  else if (task.status === "Bloqueada" && blockNote(block) !== blockNote(oldBlock)) [action, note] = ["Bloqueio atualizado", blockNote(block)];
+  else if (task.status !== "Bloqueada" && wasBlocked) [action, note] = ["Desbloqueada", oldBlock ? `Ficou bloqueada por ${blockDaysLabel(oldBlock.since)} · Motivo: ${blockReasonLabel(oldBlock)}` : blockReasonLabel(null)];
+  if (!action) return;
+  taskPlanIds(task).forEach((projectId) => logProjectHistory(projectId, [{ kind: "Atividade", name: task.name, taskId: task.id, action, note }]));
+}
+
+// Campos do motivo, usados no cadastro da atividade e na janela aberta pela tabela e pelo fluxograma.
+function renderBlockFields(root, block = null) {
+  root.innerHTML = `<label class="form-field"><span>Motivo do bloqueio <b>*</b></span><select data-block-reason><option value="">Selecione o motivo</option>${BLOCK_REASONS.map((reason) => `<option>${escapeHtml(reason)}</option>`).join("")}</select></label>
+    <label class="form-field"><span>Bloqueada desde <b>*</b></span><input type="date" data-block-since max="${localDateValue()}" /></label>
+    <label class="form-field span-two"><span data-block-detail-label></span><input data-block-detail maxlength="200" /></label>`;
+  const reason = root.querySelector("[data-block-reason]");
+  const detail = root.querySelector("[data-block-detail]");
+  const updateDetail = () => {
+    const other = reason.value === BLOCK_OTHER;
+    root.querySelector("[data-block-detail-label]").innerHTML = other ? "Qual é o motivo? <b>*</b>" : "Detalhe";
+    detail.placeholder = other ? "Digite o motivo" : "Opcional";
+  };
+  reason.value = block?.reason || "";
+  detail.value = block?.detail || "";
+  root.querySelector("[data-block-since]").value = block?.since || "";
+  updateDetail();
+  reason.addEventListener("change", () => {
+    updateDetail();
+    if (reason.value === BLOCK_OTHER) detail.focus();
+  });
+}
+
+function readBlockFields(root) {
+  const reason = root.querySelector("[data-block-reason]").value;
+  const detail = root.querySelector("[data-block-detail]").value.trim();
+  const since = root.querySelector("[data-block-since]").value;
+  if (!reason) return { error: "Selecione o motivo do bloqueio.", field: "[data-block-reason]" };
+  if (reason === BLOCK_OTHER && !detail) return { error: "Digite o motivo do bloqueio.", field: "[data-block-detail]" };
+  if (!since) return { error: "Informe desde quando a atividade está bloqueada.", field: "[data-block-since]" };
+  if (since > localDateValue()) return { error: "A data do bloqueio não pode ser futura.", field: "[data-block-since]" };
+  return { info: { reason, detail, since } };
+}
+
+// Pede o motivo ao bloquear pela tabela ou pelo fluxograma; devolve null se o usuário cancelar.
+function askBlockInfo(task) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "task-dialog entity-dialog add-type-dialog";
+    dialog.innerHTML = `<form method="dialog" novalidate><div class="dialog-header"><div><h2>Bloquear atividade</h2></div></div><p class="confirm-message">${escapeHtml(task.name)}</p><div class="form-grid" data-block-fields></div><div class="dialog-actions"><button class="button button-secondary" type="button" data-cancel>Cancelar</button><button class="button button-primary" type="submit">Bloquear</button></div></form>`;
+    const fields = dialog.querySelector("[data-block-fields]");
+    renderBlockFields(fields, { since: localDateValue() });
+    let result = null;
+    dialog.querySelector("form").addEventListener("submit", (event) => {
+      const { info, error, field } = readBlockFields(fields);
+      if (error) {
+        event.preventDefault();
+        fields.querySelector(field).focus();
+        showToast(error);
+        return;
+      }
+      result = info;
+    });
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
 
 function renderProjectHistory() {
@@ -322,7 +435,7 @@ function renderProjectHistory() {
   const history = [...(currentDialogProject()?.history || [])].reverse();
   document.querySelector("#project-history-empty").classList.toggle("hidden", history.length > 0);
   list.innerHTML = history.map((entry) => {
-    const done = entry.action === "Concluído" || entry.action === "Concluída";
+    const done = ["Concluído", "Concluída", "Desbloqueada"].includes(entry.action);
     return `<li class="history-row"><time>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</time><span class="history-kind">${escapeHtml(entry.kind)}</span><strong>${escapeHtml(entry.name)}</strong><span class="history-action ${done ? "done" : "reopened"}">${escapeHtml(entry.action)}</span>${entry.note ? `<small>${escapeHtml(entry.note)}</small>` : ""}</li>`;
   }).join("");
 }
@@ -374,15 +487,21 @@ function buildProjectReportHtml(project) {
     const sameName = projectTasks.filter((task) => task.name === entry.name);
     return sameName.length === 1 ? sameName[0] : null;
   };
-  // Histórico do relatório: no projeto, só conclusões e reaberturas de fases e entregáveis; na melhoria, o registro completo.
+  // Histórico do relatório: no projeto, só conclusões e reaberturas de fases e entregáveis; na melhoria, o registro completo, menos os bloqueios (que têm seção própria).
   // O registro completo do projeto (inclusive das atividades) continua na tela do projeto.
   const reportHistoryActions = ["Concluído", "Concluída", "Reaberto", "Reaberta"];
-  const inReportHistory = (entry) => improvement || (["Fase", "Entregável"].includes(entry.kind) && reportHistoryActions.includes(entry.action));
+  const inReportHistory = (entry) => improvement ? !BLOCK_HISTORY_ACTIONS.includes(entry.action) : (["Fase", "Entregável"].includes(entry.kind) && reportHistoryActions.includes(entry.action));
   const historyRows = (project.history || []).filter(inReportHistory).reverse().map((entry) => `<tr><td>${escapeHtml(new Date(entry.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(entry.kind)}</td><td>${escapeHtml(entry.name)}${unplannedTag(historyTask(entry))}</td><td>${escapeHtml(entry.action)}${entry.note ? ` <small>(${escapeHtml(entry.note)})</small>` : ""}</td></tr>`).join("") || `<tr><td colspan="4">${improvement ? "Nenhum registro." : "Nenhuma conclusão ou reabertura registrada."}</td></tr>`;
   const activeTasks = tasks.filter((task) => (task.project === project.name || (task.projectLinks || []).includes(project.id)) && task.status === "Em andamento");
   // Responsável no relatório: time externo mostra os times; meu time mostra as pessoas
   const reportResponsible = (task) => (task.executionType === "external" ? getTaskTeamNames(task) : task.people || []).join(", ") || "—";
   const taskRows = activeTasks.map((task) => `<tr><td>${escapeHtml(task.name)}${unplannedTag(task)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${fmtDate(task.actualStart)}</td><td>${fmtDate(task.end)}</td></tr>`).join("") || '<tr><td colspan="4">Nenhuma atividade em andamento.</td></tr>';
+  // Bloqueios: atividades bloqueadas no momento da emissão, das mais antigas para as mais recentes.
+  const blockedRows = projectTasks.filter((task) => task.status === "Bloqueada")
+    .map((task) => ({ task, block: currentBlock(task) }))
+    .sort((a, b) => String(a.block?.since || "9999").localeCompare(String(b.block?.since || "9999")))
+    .map(({ task, block }) => `<tr><td>${escapeHtml(task.name)}${unplannedTag(task)}</td><td>${escapeHtml(reportResponsible(task))}</td><td>${escapeHtml(blockReasonLabel(block))}</td><td>${block ? `${fmtDate(block.since)} (${blockDaysLabel(block.since)})` : "—"}</td></tr>`)
+    .join("") || '<tr><td colspan="4">Nenhuma atividade bloqueada.</td></tr>';
   // Melhoria: plano de ação agrupado por entregável (pendentes: em andamento, bloqueadas e não iniciadas)
   // Ordem do fluxograma: cada atividade vem depois das que a antecedem nas ligações (paralelas na mesma etapa)
   const pendingStatuses = ["Em andamento", "Bloqueada", "Não iniciada"];
@@ -435,6 +554,7 @@ function buildProjectReportHtml(project) {
     ${improvement ? "" : `<h2>Fases</h2><table><thead><tr><th>#</th><th>Fase</th><th>Entregáveis</th><th>Situação</th></tr></thead><tbody>${phaseRows}</tbody></table>`}
     ${improvement ? actionPlanHtml : `<h2>Entregáveis</h2><table><thead><tr><th>Entregável</th><th>Fase</th><th>Situação</th></tr></thead><tbody>${deliverableRows}</tbody></table>
     <h2>Atividades em andamento</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Início real</th><th>Término previsto</th></tr></thead><tbody>${taskRows}</tbody></table>`}
+    <h2>Bloqueios</h2><table><thead><tr><th>Atividade</th><th>Responsável</th><th>Motivo</th><th>Bloqueada desde</th></tr></thead><tbody>${blockedRows}</tbody></table>
     <h2>Histórico</h2><table><thead><tr><th>Data/hora</th><th>Tipo</th><th>Item</th><th>Ação</th></tr></thead><tbody>${historyRows}</tbody></table>
     </body></html>`;
 }
@@ -625,6 +745,7 @@ function createNextOccurrence(task, previousStatus) {
     actualStart: "",
     actualEnd: "",
     replans: [],
+    blocks: [],
     consideredAbsences: [],
     checklist: (task.checklist || []).map((item) => ({ ...item, id: crypto.randomUUID(), done: false, due: shifted(item.due) })),
     recurrence,
@@ -2935,10 +3056,26 @@ function showTaskError(message, tab, fieldSelector = "") {
 
 function renderTaskHistory(task) {
   document.querySelector("#task-tab-history").classList.toggle("hidden", !task);
-  const replans = [...(task?.replans || [])].reverse();
   const period = (start, end) => `${formatCompletionDate(start) || "sem início"} → ${formatCompletionDate(end) || "sem fim"}`;
-  document.querySelector("#task-history-empty").classList.toggle("hidden", replans.length > 0);
-  document.querySelector("#task-history-list").innerHTML = replans.map((entry) => `<li class="history-row"><time>${escapeHtml(entry.changedAt ? new Date(entry.changedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—")}</time><span class="history-kind">Datas previstas</span><span>De <strong>${escapeHtml(period(entry.oldStart, entry.oldEnd))}</strong> para <strong>${escapeHtml(period(entry.newStart, entry.newEnd))}</strong></span>${entry.reason ? `<small>${escapeHtml(entry.reason)}</small>` : ""}</li>`).join("");
+  const row = (at, kind, content, note) => ({ at: at || "", html: `<li class="history-row"><time>${escapeHtml(at ? new Date(at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—")}</time><span class="history-kind">${kind}</span><span>${content}</span>${note ? `<small>${escapeHtml(note)}</small>` : ""}</li>` });
+  const replans = (task?.replans || []).map((entry) => row(entry.changedAt, "Datas previstas", `De <strong>${escapeHtml(period(entry.oldStart, entry.oldEnd))}</strong> para <strong>${escapeHtml(period(entry.newStart, entry.newEnd))}</strong>`, entry.reason));
+  const blocks = (task?.blocks || []).map((block) => row(block.at, "Bloqueio", block.until
+    ? `De <strong>${escapeHtml(formatCompletionDate(block.since))}</strong> a <strong>${escapeHtml(formatCompletionDate(block.until))}</strong> (${blockDaysLabel(block.since, block.until)})`
+    : `Desde <strong>${escapeHtml(formatCompletionDate(block.since))}</strong> (${blockDaysLabel(block.since)}, em aberto)`, blockReasonLabel(block)));
+  const entries = [...replans, ...blocks].reverse().sort((first, second) => second.at.localeCompare(first.at));
+  document.querySelector("#task-history-empty").classList.toggle("hidden", entries.length > 0);
+  document.querySelector("#task-history-list").innerHTML = entries.map((entry) => entry.html).join("");
+}
+
+// Campos do bloqueio no cadastro: aparecem com o status "Bloqueada"; um bloqueio novo começa com a data de hoje.
+function updateTaskBlockFields() {
+  document.querySelector("#task-block-fields").classList.toggle("hidden", document.querySelector("#task-status").value !== "Bloqueada");
+}
+
+// Solicitantes já usados em projetos, melhorias e não planejadas, como sugestão.
+function refreshRequesterSuggestions() {
+  const names = new Map([...projects, ...tasks].map((item) => item.requester?.trim()).filter(Boolean).map((name) => [personKey(name), name]));
+  document.querySelector("#task-requester-suggestions").innerHTML = [...names.values()].sort((first, second) => first.localeCompare(second, "pt-BR")).map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
 }
 
 function readChecklist() {
@@ -3003,6 +3140,10 @@ function openTaskDialog(id = "", defaultProject = "", defaultDeliverableId = "")
   document.querySelector("#task-end").value = task?.end || "";
   document.querySelector("#task-actual-start").value = task?.actualStart || "";
   document.querySelector("#task-status").value = task?.status || "Não iniciada";
+  renderBlockFields(document.querySelector("#task-block-fields"), task?.status === "Bloqueada" ? currentBlock(task) : { since: localDateValue() });
+  updateTaskBlockFields();
+  document.querySelector("#task-requester").value = task?.requester || "";
+  refreshRequesterSuggestions();
   document.querySelector("#task-priority").value = task?.priority || "Normal";
   document.querySelector("#task-effort").value = task?.effort || "";
   fillTaskRecurrence(task);
@@ -3030,6 +3171,7 @@ function updateTaskWorkTypeFields() {
   // Não planejada: o vínculo é escolhido pela busca (projeto, melhoria ou atividade interna).
   document.querySelector("#task-project-field").classList.toggle("hidden", type === "support" || type === "unplanned");
   document.querySelector("#task-related-field").classList.toggle("hidden", type !== "unplanned");
+  document.querySelector("#task-requester-field").classList.toggle("hidden", type !== "unplanned");
   if (type === "unplanned" && !relatedDraft && projectSelect.value) relatedDraft = { kind: "plan", name: projectSelect.value };
   renderRelatedField();
   document.querySelector("#task-deliverable-field").classList.toggle("hidden", !planned);
@@ -3481,8 +3623,17 @@ function handleTaskSave(event) {
     showTaskError("Selecione pelo menos um time externo responsável.", "general");
     return;
   }
+  const blockFields = document.querySelector("#task-block-fields");
+  // Bloqueada antes de existir o motivo: pode ser salva sem ele, enquanto o campo não for preenchido.
+  const legacyBlock = oldTask?.status === "Bloqueada" && !currentBlock(oldTask)
+    && !blockFields.querySelector("[data-block-reason]").value && !blockFields.querySelector("[data-block-detail]").value.trim() && !blockFields.querySelector("[data-block-since]").value;
+  const blockResult = status === "Bloqueada" && !legacyBlock ? readBlockFields(blockFields) : {};
+  if (blockResult.error) {
+    showTaskError(blockResult.error, "general", `#task-block-fields ${blockResult.field}`);
+    return;
+  }
   const assignedPeople = selectedPeople.map((name) => peopleByName.get(name.toLocaleLowerCase("pt-BR")));
-  const task = {
+  const task = withStatusBlocks({
     id,
     name: document.querySelector("#task-name").value.trim(),
     workType,
@@ -3504,13 +3655,15 @@ function handleTaskSave(event) {
     effort: Number(document.querySelector("#task-effort").value) || 0,
     actualEnd: document.querySelector("#task-actual-end").value || (status === "Concluída" ? new Date().toISOString().slice(0, 10) : ""),
     description: document.querySelector("#task-description").value.trim(),
+    requester: workType === "unplanned" ? document.querySelector("#task-requester").value.trim() : "",
     replans: oldTask?.replans || [],
+    blocks: oldTask?.blocks || [],
     relatedTaskId: relatedItem && relatedDraft.kind === "task" ? relatedDraft.id : "",
     recurrence: workType === "support" ? readTaskRecurrence() : null,
     consideredAbsences: [],
     checklist: readChecklist(),
     ...(oldTask?.workflowOrigin ? { workflowOrigin: oldTask.workflowOrigin } : {}),
-  };
+  }, blockResult.info);
   // Guarda só as marcações de ausências que ainda conflitam com a atividade.
   task.consideredAbsences = consideredAbsenceDraft.filter((item) => taskAbsenceConflictsAll(task).some((conflict) => isAbsenceConsidered({ consideredAbsences: [item] }, conflict)));
   if (task.start && task.end && task.end < task.start) {
@@ -3531,6 +3684,7 @@ function handleTaskSave(event) {
   if (!projectWork) {
     // Fora do fluxograma: sem ligações nem posição.
     tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
+    logTaskBlockHistory(task, oldTask);
     logTaskStatusHistory(task, oldTask ? oldTask.status : "");
     const nextOccurrence = createNextOccurrence(task, oldTask ? oldTask.status : "");
     finishTaskSave(oldTask);
@@ -3566,6 +3720,7 @@ function handleTaskSave(event) {
     return;
   }
   tasks = oldTask ? tasks.map((item) => item.id === id ? task : item) : [...tasks, task];
+  logTaskBlockHistory(task, oldTask);
   logTaskStatusHistory(task, oldTask ? oldTask.status : "");
   graphEdges = nextEdges;
   if (parallel) {
@@ -3660,16 +3815,20 @@ function handleQuickTaskPriorityChange(id, priority) {
   showToast("Prioridade atualizada.");
 }
 
-function handleQuickTaskStatusChange(id, status) {
+// Ao bloquear, pede o motivo antes; se o usuário cancelar, nada muda.
+async function handleQuickTaskStatusChange(id, status) {
   const task = tasks.find((item) => item.id === id);
   if (!task || !statuses.includes(status) || task.status === status) return;
+  const blockInfo = status === "Bloqueada" ? await askBlockInfo(task) : null;
+  if (status === "Bloqueada" && !blockInfo) return;
   const previousStatus = task.status;
-  tasks = tasks.map((item) => item.id === id ? {
+  tasks = tasks.map((item) => item.id === id ? withStatusBlocks({
     ...item,
     status,
     actualStart: status === "Em andamento" && item.status !== "Em andamento" ? (item.actualStart || localDateValue()) : (item.actualStart || ""),
     actualEnd: status === "Concluída" ? (item.actualEnd || new Date().toISOString().slice(0, 10)) : "",
-  } : item);
+  }, blockInfo) : item);
+  logTaskBlockHistory(tasks.find((item) => item.id === id), task);
   logTaskStatusHistory(tasks.find((item) => item.id === id), previousStatus);
   const nextOccurrence = createNextOccurrence(tasks.find((item) => item.id === id), previousStatus);
   saveAll();
@@ -5263,6 +5422,7 @@ document.querySelector("#task-project").addEventListener("change", (event) => {
   document.querySelector(selector).addEventListener("change", updateTaskAbsenceWarning);
 });
 document.querySelector("#task-recurrence").addEventListener("change", updateTaskRecurrenceFields);
+document.querySelector("#task-status").addEventListener("change", updateTaskBlockFields);
 document.querySelector("#task-work-type").addEventListener("change", () => {
   updateTaskWorkTypeFields();
   updateTaskRecurrenceFields();
@@ -5298,7 +5458,7 @@ document.querySelector("#filter-chips").addEventListener("click", (event) => {
   else openFilterPopover(edit.dataset.filterEdit, edit);
 });
 
-filterPopoverElement.addEventListener("click", (event) => {
+filterPopoverElement.addEventListener("click", async (event) => {
   const pick = event.target.closest("[data-filter-pick]");
   if (pick) {
     // Do menu "+ Filtro" para a escolha do valor, no mesmo lugar.
@@ -5318,8 +5478,11 @@ filterPopoverElement.addEventListener("click", (event) => {
   const inlineOption = event.target.closest("[data-inline-value]");
   if (inlineOption && filterPopover?.field === "inline") {
     const { kind, taskId } = filterPopover;
+    const newValue = inlineOption.dataset.inlineValue;
     closeFilterPopover();
-    const nextOccurrence = kind === "status" ? handleQuickTaskStatusChange(taskId, inlineOption.dataset.inlineValue) : handleQuickTaskPriorityChange(taskId, inlineOption.dataset.inlineValue);
+    const nextOccurrence = kind === "status" ? await handleQuickTaskStatusChange(taskId, newValue) : handleQuickTaskPriorityChange(taskId, newValue);
+    // Bloqueio cancelado: o status não mudou e não há o que avisar.
+    if (kind === "status" && tasks.find((task) => task.id === taskId)?.status !== newValue) return;
     // Avisa quando a atividade some da tabela por não atender mais aos filtros.
     if (!filteredTasks().some((task) => task.id === taskId)) showToast(`${kind === "status" ? "Status atualizado" : "Prioridade atualizada"}. A atividade não aparece no filtro atual.${nextOccurrence ? ` Próxima ocorrência criada para ${shortDateLabel(nextOccurrence.end)}.` : ""}`);
     return;
