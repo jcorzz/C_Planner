@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.17.0",
+		"date": "2026-12-28",
+		"changes": [
+			"Nova tela Bloqueios no menu, com o número de atividades bloqueadas. A aba Bloqueadas agora mostra um resumo e as atividades agrupadas por motivo, com origem, responsáveis, com quem está parada, desde quando e há quantos dias. A aba Resolvidos (30 dias) mostra os bloqueios encerrados e o tempo médio parado por motivo.",
+			"Tela Bloqueios: filtros por motivo, com quem, responsável, origem e projeto ou melhoria. As combinações de filtro podem ser salvas como visões com nome, por exemplo uma para cada reunião.",
+			"Bloqueio: novo campo opcional Com quem, que aparece no histórico da atividade, do projeto ou melhoria e na seção Bloqueios dos PDFs.",
+			"Configurações: as cores dos dias parados (amarelo e vermelho) podem ser ajustadas e valem só para a tela Bloqueios."
+		]
+	},
+	{
 		"version": "0.16.0",
 		"date": "2026-12-25",
 		"changes": [
