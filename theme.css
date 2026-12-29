@@ -613,3 +613,8 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .muted-dash { color: #b3bcb6; }
 .blocks-empty { padding: 26px; border: 1px dashed #dfe6df; border-radius: 7px; color: #87938a; text-align: center; }
 .block-settings-rows { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0 6px; }
+
+/* Aviso embaixo do status: aguardando atividade anterior ou pode iniciar */
+.readiness-hint { display: block; margin-top: 3px; padding: 0; border: 0; color: #7b8a84; background: none; font: inherit; font-size: 9px; white-space: nowrap; cursor: help; }
+.readiness-hint.is-ready { color: #2f7d4f; font-weight: 600; }
+.readiness-hint:hover, .readiness-hint:focus-visible { text-decoration: underline; outline: 0; }

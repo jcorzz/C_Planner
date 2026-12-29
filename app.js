@@ -41,7 +41,7 @@ let improvementsTab = "improvements";
 const TABLE_FILTERS_KEY = "planner.team.table-filters.v1";
 // Por padrão a tabela abre só com as atividades em aberto.
 const DEFAULT_VISIBLE_STATUSES = statuses.filter((status) => !["Concluída", "Cancelada"].includes(status));
-const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
+const QUICK_FILTERS = { late: "Atrasadas", week: "Vencem esta semana", blocked: "Bloqueadas", ready: "Pode iniciar", handoff: "Envio pendente", internal: "Meu time", external: "Time terceiro" };
 // Tipos de trabalho (Projeto Fênix). Atividades antigas, sem tipo gravado, são de projeto.
 const WORK_TYPES = { project: "Projeto", improvement: "Melhoria de produto", support: "Sustentação interna", unplanned: "Não planejada" };
 const FIELD_FILTER_LABELS = { project: "Projeto / melhoria", product: "Produto", phase: "Fase", workType: "Tipo de trabalho", person: "Responsável", priority: "Prioridade", team: "Time", due: "Prazo", status: "Status" };
@@ -956,10 +956,37 @@ function renderNextCheckpoint(task) {
   return ` · <span class="checkpoint-date checkpoint-${risk}" title="${risk === "late" ? "Checkpoint atrasado" : "Próximo checkpoint"}: ${escapeHtml(item.text)} (${escapeHtml(shortDateLabel(item.due))})">${when} ${escapeHtml(dateLabel(item.due))}</span>`;
 }
 
+// Antecessoras da atividade no fluxograma, com a mesma regra do card: a anterior libera quando está concluída,
+// ou em andamento numa ligação que não é bloqueante.
+function taskStartReadiness(task) {
+  if (task.status !== "Não iniciada") return null;
+  const nodeId = `task:${task.id}`;
+  const predecessors = graphEdges.filter((edge) => edge.target === nodeId && edge.source.startsWith("task:") && edge.source !== nodeId)
+    .map((edge) => ({ edge, task: tasks.find((item) => item.id === edge.source.slice(5)) }))
+    .filter((item) => item.task);
+  if (!predecessors.length) return { state: "free", pending: [] };
+  const pending = predecessors.filter(({ edge, task: previous }) => !(previous.status === "Concluída" || (!edge.blocking && previous.status === "Em andamento")));
+  return { state: pending.length ? "waiting" : "ready", pending, predecessors };
+}
+
+// Aviso embaixo do status: só em "Não iniciada" com antecessora ligada no fluxograma.
+function renderStartReadiness(task) {
+  const readiness = taskStartReadiness(task);
+  if (!readiness || readiness.state === "free") return "";
+  const list = (items) => items.map(({ task: previous }) => `${previous.name} · ${previous.status}`).join("\n");
+  if (readiness.state === "ready") {
+    const title = `Pode iniciar: as atividades anteriores já liberaram.\n${list(readiness.predecessors)}`;
+    return `<button type="button" class="readiness-hint is-ready" data-readiness-info="${escapeHtml(title)}" title="${escapeHtml(title)}">▶ Pode iniciar</button>`;
+  }
+  const title = `Aguardando ${readiness.pending.length === 1 ? "a atividade anterior" : "as atividades anteriores"}:\n${list(readiness.pending)}`;
+  return `<button type="button" class="readiness-hint" data-readiness-info="${escapeHtml(title)}" title="${escapeHtml(title)}">⏳ Aguardando ${readiness.pending.length}</button>`;
+}
+
 function matchesQuickFilter(task, filter) {
   if (filter === "late") return isLateTask(task);
   if (filter === "week") return dueThisWeek(task);
   if (filter === "blocked") return task.status === "Bloqueada";
+  if (filter === "ready") return taskStartReadiness(task)?.state !== "waiting" && task.status === "Não iniciada";
   if (filter === "handoff") return hasPendingHandoff(task);
   if (filter === "internal") return task.executionType !== "external";
   if (filter === "external") return task.executionType === "external";
@@ -1556,7 +1583,7 @@ function renderTable() {
       <td><div class="team-chip-list">${renderTaskTeamChips(task, taskTeams)}</div></td>
       <td>${task.executionType === "external" ? "" : `<button type="button" class="assignee-button" data-inline-edit="people" data-task-id="${escapeHtml(task.id)}" title="Alterar pessoas alocadas"><span class="assignee-list">${people.map((name) => { const away = absenceConflictsFor(task, name); const considered = !away && consideredAbsencesFor(task, name); return `<span class="assignee-chip${away ? " assignee-away" : ""}"${away ? ` title="Ausente no período: ${escapeHtml(away)}"` : considered ? ` title="${escapeHtml(considered)} já considerada no prazo"` : ""}><span class="assignee-avatar">${escapeHtml(initials(name))}</span>${escapeHtml(name)}${away ? '<span class="absence-flag" aria-label="Ausente no período">⚠</span>' : considered ? '<span class="absence-flag absence-considered-flag" aria-label="Ausência já considerada no prazo">✓</span>' : ""}</span>`; }).join("") || '<span class="assignee-add">＋ Alocar</span>'}</span></button>`}</td>
       <td><span class="date-range"><i class="risk-indicator${task.end ? ` risk-${risk}` : ""}"></i>${periodLabel(task)}${riskLabel ? `<span>${riskLabel}</span>` : ""}</span></td>
-      <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button></td>
+      <td><button type="button" class="status-pill pill-button ${statusClass(task.status)}" data-inline-edit="status" data-task-id="${escapeHtml(task.id)}" title="Alterar status">${escapeHtml(task.status)}</button>${renderStartReadiness(task)}</td>
       <td><button type="button" class="priority-pill pill-button ${priorityClass(task.priority)}" data-inline-edit="priority" data-task-id="${escapeHtml(task.id)}" title="Alterar prioridade">${escapeHtml(task.priority || "Normal")}</button></td>
       <td><span class="effort-value">${task.effort ? escapeHtml(Number.isFinite(Number(task.effort)) ? formatHours(task.effort) : task.effort) : "—"}</span> <span class="effort-unit">${task.effort ? "h" : ""}</span></td>
       <td>      <div class="row-action-group"><button class="row-actions delete-action" data-delete="${escapeHtml(task.id)}" title="Excluir atividade" aria-label="Excluir atividade">×</button></div></td>`;
@@ -1566,10 +1593,12 @@ function renderTable() {
     elements.rows.append(row);
   }
         elements.rows.querySelectorAll("tr[data-edit]").forEach((row) => {
-          row.addEventListener("click", (event) => { if (!event.target.closest("[data-delete], [data-inline-edit]")) openTaskDialog(row.dataset.edit); });
+          row.addEventListener("click", (event) => { if (!event.target.closest("[data-delete], [data-inline-edit], [data-readiness-info]")) openTaskDialog(row.dataset.edit); });
           row.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === row) openTaskDialog(row.dataset.edit); });
         });
   elements.rows.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteTask(button.dataset.delete)));
+  // No celular não há "passar o mouse": tocar no aviso mostra as atividades anteriores.
+  elements.rows.querySelectorAll("[data-readiness-info]").forEach((button) => button.addEventListener("click", () => showToast(button.dataset.readinessInfo.replace(/\n/g, " — "))));
   elements.rows.querySelectorAll("[data-inline-edit]").forEach((button) => button.addEventListener("click", () => {
     const sameMenu = filterPopover?.field === "inline" && filterPopover.taskId === button.dataset.taskId && filterPopover.kind === button.dataset.inlineEdit;
     if (sameMenu) closeFilterPopover();
