@@ -966,14 +966,26 @@ function taskStartReadiness(task) {
     .filter((item) => item.task);
   if (!predecessors.length) return { state: "free", pending: [] };
   const pending = predecessors.filter(({ edge, task: previous }) => !(previous.status === "Concluída" || (!edge.blocking && previous.status === "Em andamento")));
-  return { state: pending.length ? "waiting" : "ready", pending, predecessors };
+  // Liberada por ligação não bloqueante com a anterior ainda em andamento: pode começar em paralelo.
+  const parallel = predecessors.filter(({ edge, task: previous }) => !edge.blocking && previous.status === "Em andamento");
+  return { state: pending.length ? "waiting" : "ready", pending, predecessors, parallel };
 }
 
 // Aviso embaixo do status: só em "Não iniciada" com antecessora ligada no fluxograma.
+// Com o filtro "Pode iniciar" ligado, as sem ligação também mostram o aviso, para a lista ficar uniforme.
 function renderStartReadiness(task) {
   const readiness = taskStartReadiness(task);
-  if (!readiness || readiness.state === "free") return "";
+  if (!readiness) return "";
   const list = (items) => items.map(({ task: previous }) => `${previous.name} · ${previous.status}`).join("\n");
+  if (readiness.state === "free") {
+    if (quickFilter !== "ready") return "";
+    const title = "Pode iniciar: não depende de nenhuma atividade anterior no fluxograma.";
+    return `<button type="button" class="readiness-hint is-ready" data-readiness-info="${escapeHtml(title)}" title="${escapeHtml(title)}">▶ Pode iniciar</button>`;
+  }
+  if (readiness.state === "ready" && readiness.parallel.length) {
+    const title = `Pode iniciar em paralelo: a ligação com ${readiness.parallel.length === 1 ? "a anterior não é bloqueante, e ela ainda está" : "as anteriores não é bloqueante, e elas ainda estão"} em andamento.\n${list(readiness.predecessors)}\nPara esperar a conclusão, clique na ligação no fluxograma para torná-la bloqueante.`;
+    return `<button type="button" class="readiness-hint is-ready is-parallel" data-readiness-info="${escapeHtml(title)}" title="${escapeHtml(title)}">▶ Pode iniciar<small>anterior em andamento</small></button>`;
+  }
   if (readiness.state === "ready") {
     const title = `Pode iniciar: as atividades anteriores já liberaram.\n${list(readiness.predecessors)}`;
     return `<button type="button" class="readiness-hint is-ready" data-readiness-info="${escapeHtml(title)}" title="${escapeHtml(title)}">▶ Pode iniciar</button>`;

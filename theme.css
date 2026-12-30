@@ -615,6 +615,9 @@ span.filter-chip-main { cursor: default; padding-right: 4px; }
 .block-settings-rows { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0 6px; }
 
 /* Aviso embaixo do status: aguardando atividade anterior ou pode iniciar */
-.readiness-hint { display: block; margin-top: 3px; padding: 0; border: 0; color: #7b8a84; background: none; font: inherit; font-size: 9px; white-space: nowrap; cursor: help; }
+.readiness-hint { display: block; margin-top: 3px; padding: 0; border: 0; color: #7b8a84; background: none; font: inherit; font-size: 9px; text-align: left; white-space: nowrap; cursor: help; }
 .readiness-hint.is-ready { color: #2f7d4f; font-weight: 600; }
+.readiness-hint small { display: block; color: #7b8a84; font-size: 8px; font-weight: 400; }
+.flow-link { display: inline-block; width: 18px; height: 0; border-top: 2px solid #c83732; }
+.flow-link.link-soft { border-top: 2px dashed #b8c2bf; }
 .readiness-hint:hover, .readiness-hint:focus-visible { text-decoration: underline; outline: 0; }

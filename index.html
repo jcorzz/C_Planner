@@ -60,7 +60,9 @@
             <span><i class="flow-state state-done"></i>Concluída</span>
             <span><i class="flow-state state-blocked"></i>Bloqueada</span>
             <span><i class="flow-state state-cancelled"></i>Cancelada</span>
-            <span class="flow-legend-note">Selecione um bloco e use + para adicionar uma etapa.</span>
+            <span title="Ligação contínua: a seguinte só pode iniciar quando a anterior for concluída"><i class="flow-link link-blocking"></i>Ligação bloqueia</span>
+            <span title="Ligação tracejada: a seguinte pode iniciar assim que a anterior estiver em andamento"><i class="flow-link link-soft"></i>Não bloqueia</span>
+            <span class="flow-legend-note">Selecione um bloco e use + para adicionar uma etapa. Clique numa ligação para alternar entre bloqueia e não bloqueia.</span>
             <details class="flow-help">
               <summary title="Como usar o fluxograma" aria-label="Como usar o fluxograma">i</summary>
               <div class="flow-help-body">
